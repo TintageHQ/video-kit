@@ -1,6 +1,6 @@
 {
   "name": "video-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Building blocks for self-hosted HLS video with Video.js 10 and React: player pieces, a lazy poster, protected playback on Workers and an ffmpeg encoder.",

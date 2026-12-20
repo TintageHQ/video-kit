@@ -1,15 +1,19 @@
 #!/usr/bin/env bun
 /**
  *   video-kit encode <source> <name> --out <dir> [--poster-at seconds] [--captions file.vtt [--captions-language en] [--captions-name English]]
- *   video-kit upload <name>... --out <dir> --bucket <bucket> [--prefix video/] [--remote] [--cache-control value] [--wrangler-cwd dir]
+ *   video-kit upload <name>... --out <dir> --bucket <bucket> [--manifest versions.json] [--prefix video/] [--remote] [--cache-control value] [--wrangler-cwd dir]
+ *   video-kit adopt <name>... --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--wrangler-cwd dir]
+ *   video-kit prune <name>... --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--min-age-days 1] [--dry-run] [--wrangler-cwd dir]
  */
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { encode } from "./encode";
-import { upload } from "./upload";
+import { readManifest } from "./manifest";
+import { adopt, prune, upload } from "./upload";
 
-const [command, ...rest] = process.argv.slice(2);
+const COMMANDS = ["encode", "upload", "adopt", "prune"];
+const [command = "", ...rest] = process.argv.slice(2);
 const { values, positionals } = parseArgs({
   args: rest,
   allowPositionals: true,
@@ -24,6 +28,9 @@ const { values, positionals } = parseArgs({
     remote: { type: "boolean", default: false },
     "cache-control": { type: "string" },
     "wrangler-cwd": { type: "string" },
+    manifest: { type: "string" },
+    "min-age-days": { type: "string", default: "1" },
+    "dry-run": { type: "boolean", default: false },
   },
 });
 
@@ -32,10 +39,10 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-if (command !== "encode" && command !== "upload") fail("Commands: encode, upload. See the top of src/encode/cli.ts.");
-const out = values.out ? resolve(values.out) : fail("--out <dir> is required.");
+if (!COMMANDS.includes(command)) fail(`Commands: ${COMMANDS.join(", ")}. See the top of src/encode/cli.ts.`);
 
 if (command === "encode") {
+  const out = values.out ? resolve(values.out) : fail("--out <dir> is required.");
   const [source, name] = positionals;
   if (!source || !name) fail("Usage: video-kit encode <source> <name> --out <dir> [--poster-at seconds] [--captions file.vtt]");
   const captions = values.captions
@@ -45,10 +52,29 @@ if (command === "encode") {
   if (posterAt !== undefined && !(Number.isFinite(posterAt) && posterAt >= 0)) fail("--poster-at takes seconds, like 3 or 1.5.");
   console.log(encode(resolve(source), name, { out, posterAt, captions }));
 } else {
-  if (!positionals.length) fail("Usage: video-kit upload <name>... --out <dir> --bucket <bucket> [--prefix video/] [--remote]");
   const bucket = values.bucket ?? fail("--bucket is required.");
-  const wranglerCwd = values["wrangler-cwd"] ? resolve(values["wrangler-cwd"]) : undefined;
-  for (const name of positionals) {
-    await upload(name, { out, bucket, prefix: values.prefix, remote: values.remote, cacheControl: values["cache-control"], wranglerCwd });
+  const manifest = values.manifest ? resolve(values.manifest) : undefined;
+  const target = {
+    bucket,
+    prefix: values.prefix,
+    remote: values.remote,
+    wranglerCwd: values["wrangler-cwd"] ? resolve(values["wrangler-cwd"]) : undefined,
+  };
+  if (command === "upload") {
+    const out = values.out ? resolve(values.out) : fail("--out <dir> is required.");
+    if (!positionals.length) fail("Usage: video-kit upload <name>... --out <dir> --bucket <bucket> [--manifest versions.json]");
+    for (const name of positionals) await upload(name, { ...target, out, manifest, cacheControl: values["cache-control"] });
+  } else {
+    const file = manifest ?? fail(`--manifest is required for ${command}.`);
+    if (command === "adopt") {
+      if (!positionals.length) fail("Usage: video-kit adopt <name>... --manifest versions.json --bucket <bucket>");
+      for (const name of positionals) await adopt(name, { ...target, manifest: file, cacheControl: values["cache-control"] });
+    } else {
+      const minAgeDays = Number(values["min-age-days"]);
+      if (!(Number.isFinite(minAgeDays) && minAgeDays >= 0)) fail("--min-age-days takes a number of days, like 1.");
+      // No names prunes every video in the manifest.
+      const names = positionals.length ? positionals : Object.keys(readManifest(file));
+      for (const name of names) await prune(name, { ...target, manifest: file, minAgeDays, dryRun: values["dry-run"] });
+    }
   }
 }

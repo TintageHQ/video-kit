@@ -1,5 +1,6 @@
-/** A plain file name inside the video's own folder. Anything else is left alone, never signed. */
-export const VIDEO_FILE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+import { SPRITE, VIDEO_FILE } from "../files";
+
+export { VIDEO_FILE };
 
 type FileUrl = (file: string) => string | Promise<string>;
 
@@ -25,9 +26,6 @@ export async function rewritePlaylist(text: string, fileUrl: FileUrl): Promise<s
   );
   return lines.join("\n");
 }
-
-/** A thumbnails cue: a sprite sheet in the same folder, with an optional `#xywh=` crop. Caption text never matches. */
-const SPRITE = /^([a-zA-Z0-9][a-zA-Z0-9._-]*\.(?:webp|jpe?g|png|avif))(#xywh=\d+,\d+,\d+,\d+)?$/;
 
 /** Points a thumbnails VTT's sprite sheets at `fileUrl`, so protected videos never show frames to someone without access. */
 export async function rewriteThumbnails(text: string, fileUrl: FileUrl): Promise<string> {

@@ -15,7 +15,7 @@ It ships TypeScript and plain CSS source, which your app's bundler (Vite, for ex
 ## Install
 
 ```sh
-bun add github:tintagehq/video-kit#v0.1.0
+bun add github:tintagehq/video-kit#v0.2.0
 ```
 
 `@videojs/core` and `@videojs/react` are peer dependencies, pinned to one exact version (10.10.0), because the player
@@ -121,13 +121,16 @@ return handleVideoRequest(request, path, {
 
 ## `video-kit/assets`
 
-`videoAssets(base, name)` returns the playlist, poster and thumbnails URLs for an encoded video in a public folder.
+`videoAssets(base, name, version?)` returns the playlist, poster and thumbnails URLs for an encoded video in a public
+folder. Pass the version from your manifest (see below), for example `manifest[name]?.current`.
 
 ## CLI
 
 ```sh
 video-kit encode <source> <name> --out media/hls [--poster-at 3] [--captions file.vtt]
-video-kit upload <name>... --out media/hls --bucket <bucket> [--prefix video/] [--remote] [--cache-control "public, max-age=3600"]
+video-kit upload <name>... --out media/hls --bucket <bucket> [--manifest versions.json] [--prefix video/] [--remote] [--cache-control value]
+video-kit adopt <name>... --manifest versions.json --bucket <bucket> [--prefix video/] [--remote]
+video-kit prune [<name>...] --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--min-age-days 1] [--dry-run]
 ```
 
 `encode` writes an HLS folder like this:
@@ -140,6 +143,32 @@ video-kit upload <name>... --out media/hls --bucket <bucket> [--prefix video/] [
 
 `upload` uses wrangler, on the account your current folder is logged into (or the folder given with `--wrangler-cwd`).
 It uploads the master playlist last, so a half-finished upload is never playable.
+
+### Versions
+
+For videos in a public bucket behind a CDN, pass `--manifest`. Each encode then goes into its own folder,
+`<prefix><name>/<version>/`, where the version is a hash of the encoded files. Nothing in a version folder ever changes,
+so it is cached for a year as `immutable`, and a re-encode can never mix an old playlist with new segments in a cache.
+Uploading the same encode again does nothing.
+
+The manifest is a JSON file your app commits and builds video URLs from:
+
+```json
+{ "intro": { "current": "a1b2c3d4", "old": [{ "version": "9f8e7d6c", "replaced": "2026-01-15" }] } }
+```
+
+1. `upload` puts the new version up and makes it `current`; the one it replaced moves to `old`.
+2. Commit the manifest and deploy.
+3. A day later, once no cached page points at the old version, `prune` deletes it. `--dry-run` lists the files first.
+
+`adopt` moves a video uploaded without a manifest into a version folder. The old folder is recorded as version `""`
+and is deleted by `prune` like any other old version.
+
+R2 has no listing through wrangler, so `adopt` and `prune` find a version's files by reading its playlists and
+thumbnails VTT. Only plain file names inside the folder are touched.
+
+Without `--manifest`, `upload` writes to `<prefix><name>/` and overwrites, which suits private buckets served through
+`video-kit/server` (its playlists are never cached). Keep `--cache-control` short there.
 
 Needs `ffmpeg` and `ffprobe` on the PATH.
 
