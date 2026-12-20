@@ -25,6 +25,10 @@ describe("versionOf", () => {
     expect(versionOf(folder({ "master.m3u8": "m", "720p.m3u8": "q" }))).not.toBe(a);
     expect(versionOf(folder({ "master.m3u8": "m", "721p.m3u8": "p" }))).not.toBe(a);
   });
+
+  it("ignores hidden files like .DS_Store", () => {
+    expect(versionOf(folder({ "master.m3u8": "m", ".DS_Store": "x" }))).toBe(versionOf(folder({ "master.m3u8": "m" })));
+  });
 });
 
 describe("filesOf", () => {
@@ -73,6 +77,12 @@ describe("manifest", () => {
       current: "aaaa",
       old: [{ version: "", replaced: "2026-12-01" }, { version: "bbbb", replaced: "2026-12-06" }],
     });
+  });
+
+  it("counts a full day, not a change of date", () => {
+    const entry = { current: "bbbb", old: [{ version: "aaaa", replaced: "2026-12-20T23:59:00.000Z" }] };
+    expect(dueForPrune(entry, "2026-12-21T00:05:00.000Z", 1)).toEqual([]);
+    expect(dueForPrune(entry, "2026-12-21T23:59:00.000Z", 1)).toHaveLength(1);
   });
 
   it("prunes only versions replaced long enough ago", () => {

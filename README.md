@@ -15,7 +15,7 @@ It ships TypeScript and plain CSS source, which your app's bundler (Vite, for ex
 ## Install
 
 ```sh
-bun add github:tintagehq/video-kit#v0.2.0
+bun add github:tintagehq/video-kit#v0.2.1
 ```
 
 `@videojs/core` and `@videojs/react` are peer dependencies, pinned to one exact version (10.10.0), because the player
@@ -154,15 +154,18 @@ Uploading the same encode again does nothing.
 The manifest is a JSON file your app commits and builds video URLs from:
 
 ```json
-{ "intro": { "current": "a1b2c3d4", "old": [{ "version": "9f8e7d6c", "replaced": "2026-01-15" }] } }
+{ "intro": { "current": "a1b2c3d4", "old": [{ "version": "9f8e7d6c", "replaced": "2026-01-15T10:30:00.000Z" }] } }
 ```
 
 1. `upload` puts the new version up and makes it `current`; the one it replaced moves to `old`.
 2. Commit the manifest and deploy.
-3. A day later, once no cached page points at the old version, `prune` deletes it. `--dry-run` lists the files first.
+3. Once the deploy is live and a day has passed since the upload, `prune` deletes the old version. `--dry-run` lists
+   the files first. The day counts from the upload, not the deploy, so never prune before deploying; `prune` refuses
+   while the manifest has uncommitted changes.
 
 `adopt` moves a video uploaded without a manifest into a version folder. The old folder is recorded as version `""`
-and is deleted by `prune` like any other old version.
+and is deleted by `prune` like any other old version. Uploading a new encode of such a video records it the same way.
+Hidden files such as `.DS_Store` are never hashed or uploaded.
 
 R2 has no listing through wrangler, so `adopt` and `prune` find a version's files by reading its playlists and
 thumbnails VTT. Only plain file names inside the folder are touched.

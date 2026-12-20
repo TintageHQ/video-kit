@@ -17,20 +17,23 @@ export function writeManifest(file: string, manifest: Manifest): void {
   writeFileSync(file, `${JSON.stringify(sorted, null, 2)}\n`);
 }
 
-/** Makes `version` current; the one it replaces becomes old as of `today` (YYYY-MM-DD). */
-export function setCurrent(manifest: Manifest, name: string, version: string, today: string, previous?: string): Manifest {
+/** Makes `version` current; the one it replaces becomes old as of `now` (an ISO time). */
+export function setCurrent(manifest: Manifest, name: string, version: string, now: string, previous?: string): Manifest {
   const entry = manifest[name];
   const replaced = entry ? entry.current : previous;
   if (replaced === version) return manifest;
   const old = (entry?.old ?? []).filter((item) => item.version !== version);
-  if (replaced !== undefined && !old.some((item) => item.version === replaced)) old.push({ version: replaced, replaced: today });
+  if (replaced !== undefined && !old.some((item) => item.version === replaced)) old.push({ version: replaced, replaced: now });
   return { ...manifest, [name]: { current: version, old } };
 }
 
-/** Old versions replaced at least `minAgeDays` ago, so no cached page can still be pointing at them. */
-export function dueForPrune(entry: VideoVersions, today: string, minAgeDays: number): OldVersion[] {
+/**
+ * Old versions replaced at least `minAgeDays` ago (`now` and `replaced` are ISO times), so no open page can still be
+ * playing them. A `replaced` that does not parse is never due.
+ */
+export function dueForPrune(entry: VideoVersions, now: string, minAgeDays: number): OldVersion[] {
   const day = 86_400_000;
-  return entry.old.filter((item) => item.version !== entry.current && (Date.parse(today) - Date.parse(item.replaced)) / day >= minAgeDays);
+  return entry.old.filter((item) => item.version !== entry.current && (Date.parse(now) - Date.parse(item.replaced)) / day >= minAgeDays);
 }
 
 export function withoutOld(manifest: Manifest, name: string, versions: string[]): Manifest {
@@ -44,4 +47,4 @@ export function versionFolder(prefix: string, name: string, version: string): st
   return `${prefix}${name}/${version ? `${version}/` : ""}`;
 }
 
-export const today = (now = new Date()) => now.toISOString().slice(0, 10);
+export const now = () => new Date().toISOString();

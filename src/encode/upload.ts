@@ -2,14 +2,15 @@
  * Puts encoded videos into a bucket with wrangler, and with a manifest keeps each encode in its own folder.
  * The master always goes last, so a half finished upload or copy is never playable.
  */
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { filesOf } from "./files";
-import { dueForPrune, readManifest, setCurrent, today, versionFolder, withoutOld, writeManifest } from "./manifest";
+import { dueForPrune, now, readManifest, setCurrent, versionFolder, withoutOld, writeManifest } from "./manifest";
 import { inBatches, r2, type R2, type R2Target } from "./r2";
-import { versionOf } from "./version";
+import { versionOf, videoFiles } from "./version";
 
 /** A version's folder never changes, so browsers and the CDN can keep it for a year. */
 export const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -26,7 +27,7 @@ export type UploadOptions = R2Target & {
 };
 
 async function putFolder(bucket: R2, directory: string, folder: string, cacheControl?: string): Promise<number> {
-  const files = readdirSync(directory).filter((file) => file !== "master.m3u8");
+  const files = videoFiles(directory).filter((file) => file !== "master.m3u8");
   await inBatches(files, bucket.parallel, (file) => bucket.put(`${folder}${file}`, join(directory, file), cacheControl));
   await bucket.put(`${folder}master.m3u8`, join(directory, "master.m3u8"), cacheControl);
   return files.length + 1;
@@ -48,9 +49,11 @@ export async function upload(name: string, options: UploadOptions): Promise<void
     console.log(`${name}: ${version} is already current`);
     return;
   }
+  // A video uploaded before versions keeps its old folder; record it so prune deletes it like any old version.
+  const legacy = versions[name] ? undefined : (await bucket.getText(`${versionFolder(prefix, name, "")}master.m3u8`)) === null ? undefined : "";
   const folder = versionFolder(prefix, name, version);
   const count = await putFolder(bucket, directory, folder, options.cacheControl ?? IMMUTABLE);
-  writeManifest(manifest, setCurrent(readManifest(manifest), name, version, today()));
+  writeManifest(manifest, setCurrent(readManifest(manifest), name, version, now(), legacy));
   console.log(`${name}: ${count} files uploaded to ${folder} in ${where}; ${manifest} now points at ${version}`);
 }
 
@@ -76,7 +79,7 @@ export async function adopt(name: string, options: AdoptOptions): Promise<void> 
     const version = versionOf(directory);
     const folder = versionFolder(prefix, name, version);
     const count = await putFolder(bucket, directory, folder, options.cacheControl ?? IMMUTABLE);
-    writeManifest(manifest, setCurrent(readManifest(manifest), name, version, today(), ""));
+    writeManifest(manifest, setCurrent(readManifest(manifest), name, version, now(), ""));
     console.log(`${name}: ${count} files copied from ${legacy} to ${folder}; ${manifest} now points at ${version}`);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -85,12 +88,30 @@ export async function adopt(name: string, options: AdoptOptions): Promise<void> 
 
 export type PruneOptions = R2Target & { prefix?: string; manifest: string; minAgeDays?: number; dryRun?: boolean };
 
-/** Deletes the files of old versions replaced at least `minAgeDays` ago and drops them from the manifest. */
+/**
+ * True when the manifest has changes git has not committed, which means an upload has not been deployed yet. Outside a
+ * git repository there is nothing to check.
+ */
+export function hasUncommittedChanges(manifest: string): boolean {
+  try {
+    return execFileSync("git", ["status", "--porcelain", "--", basename(manifest)], { cwd: dirname(manifest), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() !== "";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Deletes the files of old versions replaced at least `minAgeDays` ago and drops them from the manifest. The age counts
+ * from the upload, so run it only once the deploy that uses the new versions is live.
+ */
 export async function prune(name: string, options: PruneOptions): Promise<void> {
   const { prefix = "", manifest, minAgeDays = 1, dryRun = false } = options;
   const entry = readManifest(manifest)[name];
-  if (!entry) throw new Error(`${name}: not in ${manifest}`);
-  const due = dueForPrune(entry, today(), minAgeDays);
+  if (!entry) {
+    console.log(`${name}: not in ${manifest}, skipped`);
+    return;
+  }
+  const due = dueForPrune(entry, now(), minAgeDays);
   const waiting = entry.old.length - due.length;
   if (!due.length) {
     console.log(`${name}: nothing to prune${waiting ? ` (${waiting} replaced less than ${minAgeDays} day(s) ago)` : ""}`);
