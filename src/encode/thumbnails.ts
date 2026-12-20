@@ -3,7 +3,7 @@
  * whose cues point at each tile with `#xywh=`. Video.js reads it from a `<track kind="metadata" label="thumbnails">`.
  */
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type ThumbnailGrid = {
@@ -50,11 +50,16 @@ export function thumbnailsVtt(seconds: number, grid: ThumbnailGrid): string {
 }
 
 /**
- * Writes the sprite sheets and `thumbnails.vtt` into `directory`. `source` can be the original or an encoded rendition's
+ * Writes the sprite sheets and `thumbnails.vtt` into `directory`, replacing any there. `seconds` is the picture's
+ * length, not the container's, so no cue points past the last frame. `source` can be the original or an encoded rendition's
  * playlist, so an already uploaded video can get thumbnails without its original.
  */
 export function makeThumbnails(source: string, directory: string, seconds: number, sourceWidth: number, sourceHeight: number): void {
   const grid = thumbnailGrid(sourceWidth, sourceHeight);
+  // A rerun replaces the old set, so no stale sheet is hashed into the version or uploaded.
+  for (const file of readdirSync(directory)) {
+    if (file === "thumbnails.vtt" || /^thumbnails_\d+\.jpg$/.test(file)) rmSync(join(directory, file));
+  }
   execFileSync("ffmpeg", [
     "-hide_banner", "-loglevel", "error", "-y", "-i", source, "-an",
     // The first frame at or after each interval's start, so tile n is the picture at n * interval seconds and there is

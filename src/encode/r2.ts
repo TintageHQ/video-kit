@@ -25,12 +25,22 @@ export type R2Target = {
 };
 
 const MISSING = "The specified key does not exist";
+const ATTEMPTS = 3;
 
 export function r2({ bucket, remote, wranglerCwd }: R2Target) {
   const where = remote ? "--remote" : "--local";
-  const wrangler = (args: string[]) =>
-    run("bunx", ["wrangler", "r2", "object", ...args, where], { cwd: wranglerCwd, maxBuffer: 64 * 1024 * 1024 });
   const missing = (error: unknown) => String((error as { stderr?: string }).stderr ?? error).includes(MISSING);
+  /** One wrangler call, tried up to 3 times: a single failed process among hundreds should not stop an upload. */
+  const wrangler = async (args: string[]) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await run("bunx", ["wrangler", "r2", "object", ...args, where], { cwd: wranglerCwd, maxBuffer: 64 * 1024 * 1024 });
+      } catch (error) {
+        if (missing(error) || attempt >= ATTEMPTS) throw error;
+        await new Promise((done) => setTimeout(done, 1000 * attempt));
+      }
+    }
+  };
   return {
     /** Local R2 is one SQLite file, which concurrent writers would lock. */
     parallel: remote ? 6 : 1,

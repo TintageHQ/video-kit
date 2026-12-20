@@ -5,7 +5,12 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 export type OldVersion = { version: string; replaced: string };
-export type VideoVersions = { current: string; old: OldVersion[] };
+export type VideoVersions = {
+  current: string;
+  old: OldVersion[];
+  /** The current version has hover preview thumbnails (`thumbnails.vtt`), so the app can add the track. */
+  thumbnails?: boolean;
+};
 export type Manifest = Record<string, VideoVersions>;
 
 export function readManifest(file: string): Manifest {
@@ -17,14 +22,23 @@ export function writeManifest(file: string, manifest: Manifest): void {
   writeFileSync(file, `${JSON.stringify(sorted, null, 2)}\n`);
 }
 
-/** Makes `version` current; the one it replaces becomes old as of `now` (an ISO time). */
-export function setCurrent(manifest: Manifest, name: string, version: string, now: string, previous?: string): Manifest {
+/**
+ * Makes `version` current; the one it replaces becomes old as of `now` (an ISO time). `previous` is the version to
+ * record as replaced when the video has no entry yet, and `thumbnails` says whether the new version has them.
+ */
+export function setCurrent(
+  manifest: Manifest,
+  name: string,
+  version: string,
+  now: string,
+  { previous, thumbnails = false }: { previous?: string; thumbnails?: boolean } = {},
+): Manifest {
   const entry = manifest[name];
   const replaced = entry ? entry.current : previous;
   if (replaced === version) return manifest;
   const old = (entry?.old ?? []).filter((item) => item.version !== version);
   if (replaced !== undefined && !old.some((item) => item.version === replaced)) old.push({ version: replaced, replaced: now });
-  return { ...manifest, [name]: { current: version, old } };
+  return { ...manifest, [name]: { current: version, old, ...(thumbnails ? { thumbnails: true } : {}) } };
 }
 
 /**

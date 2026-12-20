@@ -3,7 +3,7 @@
  * The master always goes last, so a half finished upload or copy is never playable.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -53,7 +53,8 @@ export async function upload(name: string, options: UploadOptions): Promise<void
   const legacy = versions[name] ? undefined : (await bucket.getText(`${versionFolder(prefix, name, "")}master.m3u8`)) === null ? undefined : "";
   const folder = versionFolder(prefix, name, version);
   const count = await putFolder(bucket, directory, folder, options.cacheControl ?? IMMUTABLE);
-  writeManifest(manifest, setCurrent(readManifest(manifest), name, version, now(), legacy));
+  const thumbnails = existsSync(join(directory, "thumbnails.vtt"));
+  writeManifest(manifest, setCurrent(readManifest(manifest), name, version, now(), { previous: legacy, thumbnails }));
   console.log(`${name}: ${count} files uploaded to ${folder} in ${where}; ${manifest} now points at ${version}`);
 }
 
@@ -79,7 +80,8 @@ export async function adopt(name: string, options: AdoptOptions): Promise<void> 
     const version = versionOf(directory);
     const folder = versionFolder(prefix, name, version);
     const count = await putFolder(bucket, directory, folder, options.cacheControl ?? IMMUTABLE);
-    writeManifest(manifest, setCurrent(readManifest(manifest), name, version, now(), ""));
+    const thumbnails = existsSync(join(directory, "thumbnails.vtt"));
+    writeManifest(manifest, setCurrent(readManifest(manifest), name, version, now(), { previous: "", thumbnails }));
     console.log(`${name}: ${count} files copied from ${legacy} to ${folder}; ${manifest} now points at ${version}`);
   } finally {
     rmSync(directory, { recursive: true, force: true });

@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 /**
- *   video-kit encode <source> <name> --out <dir> [--poster-at seconds] [--captions file.vtt [--captions-language en] [--captions-name English]]
+ *   video-kit encode <source> <name> --out <dir> [--poster-at seconds] [--captions file.vtt | --captions-dir dir] [--captions-language en] [--captions-name English]
+ *     (--captions-dir uses <dir>/<name>.vtt when it exists, so an app can keep its caption files and re-encode safely)
  *   video-kit thumbnails <name>... --out <dir>          (add hover previews to an encoded video, from its top rendition)
  *   video-kit captions <name> --out <dir> --captions file.vtt [--captions-language en] [--captions-name English]
  *   video-kit upload <name>... --out <dir> --bucket <bucket> [--manifest versions.json] [--prefix video/] [--remote] [--cache-control value] [--wrangler-cwd dir]
  *   video-kit adopt <name>... --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--wrangler-cwd dir]
  *   video-kit prune <name>... --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--min-age-days 1] [--dry-run] [--wrangler-cwd dir]
  */
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -23,6 +25,7 @@ const { values, positionals } = parseArgs({
     out: { type: "string" },
     "poster-at": { type: "string" },
     captions: { type: "string" },
+    "captions-dir": { type: "string" },
     "captions-language": { type: "string", default: "en" },
     "captions-name": { type: "string", default: "English" },
     bucket: { type: "string" },
@@ -47,8 +50,10 @@ if (command === "encode") {
   const out = values.out ? resolve(values.out) : fail("--out <dir> is required.");
   const [source, name] = positionals;
   if (!source || !name) fail("Usage: video-kit encode <source> <name> --out <dir> [--poster-at seconds] [--captions file.vtt]");
-  const captions = values.captions
-    ? { file: resolve(values.captions), language: values["captions-language"], name: values["captions-name"] }
+  const fromDir = values["captions-dir"] ? join(resolve(values["captions-dir"]), `${name}.vtt`) : undefined;
+  const captionsFile = values.captions ? resolve(values.captions) : fromDir && existsSync(fromDir) ? fromDir : undefined;
+  const captions = captionsFile
+    ? { file: captionsFile, language: values["captions-language"], name: values["captions-name"] }
     : undefined;
   const posterAt = values["poster-at"] === undefined ? undefined : Number(values["poster-at"]);
   if (posterAt !== undefined && !(Number.isFinite(posterAt) && posterAt >= 0)) fail("--poster-at takes seconds, like 3 or 1.5.");

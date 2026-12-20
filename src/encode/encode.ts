@@ -9,7 +9,10 @@ import { join } from "node:path";
 import { bandwidth, captionsPlaylist, codecs, masterPlaylist, rungsFor, withCaptions, type Captions, type Rung, type Variant } from "./hls";
 import { makeThumbnails } from "./thumbnails";
 
-type Stream = { codec_type: string; width?: number; height?: number; level?: number; avg_frame_rate?: string };
+type Stream = { codec_type: string; width?: number; height?: number; level?: number; avg_frame_rate?: string; duration?: string };
+
+/** The picture's length: the video stream's own duration, else the container's (audio can run longer than the picture). */
+const pictureSeconds = (picture: Stream, container: number) => Number(picture.duration) || container;
 
 function probe(file: string): { streams: Stream[]; seconds: number } {
   const out = execFileSync("ffprobe", ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", file], { encoding: "utf8" });
@@ -83,7 +86,7 @@ export function encode(source: string, name: string, { out, posterAt, captions }
   writeFileSync(join(directory, "master.m3u8"), masterPlaylist(variants, captions));
   const at = posterAt ?? Math.min(1, input.seconds / 2);
   ffmpeg(["-ss", String(at), "-i", source, "-frames:v", "1", "-vf", "scale=1920:-2", "-q:v", "3", join(directory, "poster.jpg")]);
-  makeThumbnails(source, directory, input.seconds, picture.width, picture.height);
+  makeThumbnails(source, directory, pictureSeconds(picture, input.seconds), picture.width, picture.height);
   return directory;
 }
 
@@ -101,7 +104,7 @@ export function addThumbnails(directory: string): void {
   const input = probe(source);
   const picture = input.streams.find((s) => s.codec_type === "video");
   if (!picture?.width || !picture.height) throw new Error(`${source} has no video stream.`);
-  makeThumbnails(source, directory, input.seconds, picture.width, picture.height);
+  makeThumbnails(source, directory, pictureSeconds(picture, input.seconds), picture.width, picture.height);
 }
 
 /** Adds or replaces captions in an encoded folder: copies the VTT, writes its playlist and adds it to the master. */

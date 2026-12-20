@@ -67,7 +67,7 @@ describe("filesOf", () => {
 
 describe("manifest", () => {
   it("moves the replaced version to old and never lists the current one as old", () => {
-    let manifest = setCurrent({}, "intro", "aaaa", "2026-12-01", "");
+    let manifest = setCurrent({}, "intro", "aaaa", "2026-12-01", { previous: "" });
     expect(manifest).toEqual({ intro: { current: "aaaa", old: [{ version: "", replaced: "2026-12-01" }] } });
     manifest = setCurrent(manifest, "intro", "bbbb", "2026-12-05");
     expect(manifest.intro?.old.map((item) => item.version)).toEqual(["", "aaaa"]);
@@ -83,6 +83,12 @@ describe("manifest", () => {
     const entry = { current: "bbbb", old: [{ version: "aaaa", replaced: "2026-12-20T23:59:00.000Z" }] };
     expect(dueForPrune(entry, "2026-12-21T00:05:00.000Z", 1)).toEqual([]);
     expect(dueForPrune(entry, "2026-12-21T23:59:00.000Z", 1)).toHaveLength(1);
+  });
+
+  it("records whether the current version has thumbnails", () => {
+    const manifest = setCurrent({}, "intro", "aaaa", "2026-12-01", { thumbnails: true });
+    expect(manifest.intro?.thumbnails).toBe(true);
+    expect(setCurrent(manifest, "intro", "bbbb", "2026-12-02").intro?.thumbnails).toBeUndefined();
   });
 
   it("prunes only versions replaced long enough ago", () => {

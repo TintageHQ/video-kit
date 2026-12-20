@@ -15,7 +15,7 @@ It ships TypeScript and plain CSS source, which your app's bundler (Vite, for ex
 ## Install
 
 ```sh
-bun add github:tintagehq/video-kit#v0.4.0
+bun add github:tintagehq/video-kit#v0.4.1
 ```
 
 `@videojs/core` and `@videojs/react` are peer dependencies, pinned to one exact version (10.10.0), because the player
@@ -127,7 +127,7 @@ folder. Pass the version from your manifest (see below), for example `manifest[n
 ## CLI
 
 ```sh
-video-kit encode <source> <name> --out media/hls [--poster-at 3] [--captions file.vtt]
+video-kit encode <source> <name> --out media/hls [--poster-at 3] [--captions file.vtt | --captions-dir captions]
 video-kit thumbnails <name>... --out media/hls
 video-kit captions <name> --out media/hls --captions file.vtt [--captions-language en] [--captions-name English]
 video-kit upload <name>... --out media/hls --bucket <bucket> [--manifest versions.json] [--prefix video/] [--remote] [--cache-control value]
@@ -149,6 +149,10 @@ video-kit prune [<name>...] --manifest versions.json --bucket <bucket> [--prefix
   `thumbnails.vtt` whose cues point at each tile (`#xywh=`). Show them with a
   `<track kind="metadata" label="thumbnails" src={thumbnails} default />` inside the media element, which needs
   `crossOrigin="anonymous"` when the files are on another origin.
+
+Keep caption files in your repo and pass `--captions-dir`: `encode` then uses `<dir>/<name>.vtt` when it exists, so a
+re-encode never drops captions. With a manifest, `upload` records whether the version has thumbnails
+(`"thumbnails": true`), so the app adds the track only when the file is there. wrangler calls are tried 3 times.
 
 `thumbnails` and `captions` add those to a folder that is already encoded, working from its top rendition, so older
 videos get them without their original. Upload the folder again afterwards; with a manifest it becomes a new version.
