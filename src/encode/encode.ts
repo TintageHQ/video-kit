@@ -1,0 +1,76 @@
+/** One video to an HLS folder: fMP4 renditions with aligned keyframes, a master playlist, a poster and optional captions. */
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { bandwidth, captionsPlaylist, codecs, frameRate, masterPlaylist, rungsFor, type Captions, type Variant } from "./hls";
+
+type Stream = { codec_type: string; width?: number; height?: number; level?: number; avg_frame_rate?: string };
+
+function probe(file: string): { streams: Stream[]; seconds: number } {
+  const out = execFileSync("ffprobe", ["-v", "error", "-print_format", "json", "-show_streams", "-show_format", file], { encoding: "utf8" });
+  const data = JSON.parse(out) as { streams: Stream[]; format: { duration: string } };
+  return { streams: data.streams, seconds: Number(data.format.duration) };
+}
+
+const ffmpeg = (args: string[]) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { stdio: "inherit" });
+
+export type EncodeOptions = {
+  /** Folder that gets `<name>/`. */
+  out: string;
+  /** Seconds into the source for the poster; 1 s (or the middle of a short clip) by default. */
+  posterAt?: number;
+  /** A WebVTT file to add as a subtitle group. */
+  captions?: { file: string } & Captions;
+};
+
+export function encode(source: string, name: string, { out, posterAt, captions }: EncodeOptions): string {
+  if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`Video name "${name}" must be lower case letters, digits and dashes.`);
+  const input = probe(source);
+  const picture = input.streams.find((s) => s.codec_type === "video");
+  if (!picture?.width || !picture.height) throw new Error(`${source} has no video stream.`);
+  const audio = input.streams.some((s) => s.codec_type === "audio");
+  const fps = frameRate(picture.avg_frame_rate);
+
+  const directory = join(out, name);
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+
+  const variants: Variant[] = rungsFor(picture.width, picture.height).map((rung) => {
+    console.log(`${name}: ${rung.name}`);
+    const playlist = join(directory, `${rung.name}.m3u8`);
+    ffmpeg([
+      "-i", source, "-map", "0:v:0", "-map", "0:a:0?",
+      "-vf", `fps=${fps},scale=${rung.width}:${rung.height},setsar=1`,
+      "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
+      // Constant quality, capped at the rung's bitrate: screen recordings stay small, busy footage hits the cap.
+      "-crf", "23", "-maxrate", `${rung.kbps}k`, "-bufsize", `${rung.kbps * 2}k`,
+      // The same keyframes in every rendition, so switching quality never stutters.
+      "-force_key_frames", "expr:gte(t,n_forced*6)", "-sc_threshold", "0",
+      "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+      "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-hls_segment_type", "fmp4",
+      "-hls_flags", "independent_segments",
+      "-hls_fmp4_init_filename", `${rung.name}_init.mp4`,
+      "-hls_segment_filename", join(directory, `${rung.name}_%03d.m4s`),
+      playlist,
+    ]);
+
+    const segments = [...readFileSync(playlist, "utf8").matchAll(/#EXTINF:([\d.]+),[^\n]*\n([^#\n]+)/g)].map(([, seconds, file]) => ({
+      seconds: Number(seconds),
+      bytes: statSync(join(directory, file!.trim())).size,
+    }));
+    // ffprobe reads the H.264 level from the init segment plus playlist.
+    const level = probe(playlist).streams.find((s) => s.codec_type === "video")?.level;
+    if (!level) throw new Error(`${name}: ffprobe reported no H.264 level for ${rung.name}.`);
+    return { name: rung.name, width: rung.width, height: rung.height, ...bandwidth(segments), codecs: codecs(level, audio), frameRate: fps };
+  });
+
+  if (captions) {
+    copyFileSync(captions.file, join(directory, "captions.vtt"));
+    writeFileSync(join(directory, "captions.m3u8"), captionsPlaylist(input.seconds));
+  }
+  writeFileSync(join(directory, "master.m3u8"), masterPlaylist(variants, captions));
+  const at = posterAt ?? Math.min(1, input.seconds / 2);
+  ffmpeg(["-ss", String(at), "-i", source, "-frames:v", "1", "-vf", "scale=1920:-2", "-q:v", "3", join(directory, "poster.jpg")]);
+  return directory;
+}

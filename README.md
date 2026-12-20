@@ -1,0 +1,167 @@
+# video-kit
+
+Building blocks for self-hosted HLS video with [Video.js 10](https://videojs.org) and React:
+
+- player pieces to drop into your own Video.js skin
+- a lazy poster that loads the player only on play
+- a small server for protected playback on Cloudflare Workers (or any fetch runtime)
+- an ffmpeg encoder and uploader
+
+Your app keeps its own skin and player component. This package holds only the parts that would otherwise be copied
+from app to app.
+
+It ships TypeScript and plain CSS source, which your app's bundler (Vite, for example) builds.
+
+## Install
+
+```sh
+bun add github:tintagehq/video-kit#v0.1.0
+```
+
+`@videojs/core` and `@videojs/react` are peer dependencies, pinned to one exact version (10.10.0), because the player
+pieces read Video.js internals. Upgrade Video.js and this package together.
+
+For local development against a checkout, use `"video-kit": "file:../video-kit"`. Run `bun install` again after
+changing the kit.
+
+Avoid `bun link`: a linked folder brings its own development copies of React and Video.js. That gives two React copies,
+which breaks hooks and types.
+
+## `video-kit/player`
+
+These pieces go inside a `VideoPlayer`.
+
+- **`QualityBadge`**: shows "HD", "4K" or "8K" for the rendition playing now, including while Auto adapts. It uses the
+  same tier Video.js shows in its quality menu, so the badge and the menu always agree.
+  - Put it inside your skin's settings menu trigger, and give the trigger `position: relative`.
+  - Colours: `--video-kit-badge-bg` and `--video-kit-badge-fg`.
+- **`RememberQuality`**: saves the viewer's choice (Auto or a rendition) in localStorage and picks it again next time.
+  Takes a `storageKey`.
+- **`orderQualityHighestFirst()`**: lists the quality menu from the highest rendition down. Opt-in, because it patches
+  a Video.js class for every player on the page.
+- **`useAccessRecovery(refresh)` and `<RecoverOnNetworkError>`**: for protected videos whose signed links expire
+  while the page is open. On a network error, `refresh` runs (for example, renewing the access cookie). The source then
+  reloads at the same position.
+  - Add `attempt` to the source URL (`?reload=1`), and resume at `time`.
+
+```tsx
+import { HlsJsVideo } from "@videojs/react/media/hlsjs-video";
+import { VideoPlayer } from "@videojs/react/video";
+import { orderQualityHighestFirst, RememberQuality } from "video-kit/player";
+import { VideoSkin } from "./videojs/video/skin"; // your own skin
+
+orderQualityHighestFirst();
+
+export default function Player({ src, poster, title }: { src: string; poster: string; title: string }) {
+  return (
+    <VideoPlayer title={title} poster={poster}>
+      <VideoSkin className="size-full">
+        <HlsJsVideo source={{ src, preferPlayback: "mse" }} autoPlay playsInline />
+      </VideoSkin>
+      <RememberQuality />
+    </VideoPlayer>
+  );
+}
+```
+
+## `video-kit/poster`
+
+`createPosterPlayer(load)` returns a component that shows a poster and a play button. Pressing play lazy-loads your
+player. If the player chunk fails to load, an error boundary brings the poster back. Pass `player={null}` for a locked
+video, which shows the poster with nothing to press.
+
+This is its own entry point, so pages load no Video.js code before someone presses play. Pass `null` on the server to
+keep the player out of the server bundle:
+
+```tsx
+import { createPosterPlayer } from "video-kit/poster";
+
+const PosterPlayer = createPosterPlayer(import.meta.env.SSR ? null : () => import("./Player"));
+
+<PosterPlayer id={src} player={{ src, poster, title }} poster={poster} playLabel={`Play: ${title}`} width={1920} height={1080} />;
+```
+
+Its CSS sits in the `components` layer, so utility classes you pass in `className` win.
+
+## `video-kit/server`
+
+Protected HLS from a bucket. Playlists and VTT files go through your access check. Every file they name (segments,
+init files, caption files, thumbnail sprites) becomes a short-lived presigned link, so media goes straight from storage
+to the viewer.
+
+- **`videoCookieHeader(settings, userId | null, scope)` and `verifyVideoCookie(settings, request, scope)`**: an
+  HMAC-signed, HttpOnly cookie that needs no database.
+  - It lasts 12 hours by default.
+  - Set it on every page that shows a video. If someone loses access, the cookie stops working within its lifetime.
+- **`handleVideoRequest(request, path, { bucket, presign, basePath, canWatch })`**: serves `.m3u8` and `.vtt` behind
+  `canWatch`.
+  - Sprite sheets are signed only in `thumbnails.vtt`. Caption VTT text is never rewritten.
+  - With `presign: null` (local development), files stream from the bucket binding through `<basePath>/_dev/`, with
+    Range support.
+- **`s3Presigner({ endpoint, bucket, accessKeyId, secretAccessKey, region, linkSeconds })`**: works with any S3 API:
+  R2, AWS S3, Backblaze B2 or MinIO.
+  - For R2, use `endpoint: r2Endpoint(accountId, jurisdiction?)` and `region: "auto"`.
+  - The bucket needs a CORS rule for your site's origin: GET and HEAD, with the Range header allowed.
+
+```ts
+import { handleVideoRequest, r2Endpoint, s3Presigner, verifyVideoCookie } from "video-kit/server";
+
+const cookie = { secret: env.VIDEO_SECRET };
+const presign = env.S3_KEY_ID
+  ? s3Presigner({ endpoint: r2Endpoint(env.R2_ACCOUNT_ID), bucket: "video", accessKeyId: env.S3_KEY_ID, secretAccessKey: env.S3_SECRET })
+  : null;
+
+return handleVideoRequest(request, path, {
+  bucket: env.VIDEO,
+  presign,
+  basePath: "/video",
+  canWatch: async (folder, request) => folder === "trailer" || (await verifyVideoCookie(cookie, request, "my-product")) !== null,
+});
+```
+
+## `video-kit/assets`
+
+`videoAssets(base, name)` returns the playlist, poster and thumbnails URLs for an encoded video in a public folder.
+
+## CLI
+
+```sh
+video-kit encode <source> <name> --out media/hls [--poster-at 3] [--captions file.vtt]
+video-kit upload <name>... --out media/hls --bucket <bucket> [--prefix video/] [--remote] [--cache-control "public, max-age=3600"]
+```
+
+`encode` writes an HLS folder like this:
+
+- **Renditions:** 2160, 1440, 1080, 720 and 540 by short side, so portrait and ultrawide sources keep their aspect
+  ratio. Sources are never upscaled.
+- **Segments:** fMP4, 6 seconds each, with the same keyframes in every rendition, so switching quality never stutters.
+- **Frame rate:** the source's, capped at 30.
+- **Captions:** added to the master playlist as a subtitle group.
+
+`upload` uses wrangler, on the account your current folder is logged into (or the folder given with `--wrangler-cwd`).
+It uploads the master playlist last, so a half-finished upload is never playable.
+
+Needs `ffmpeg` and `ffprobe` on the PATH.
+
+## Testing in your app
+
+`orderQualityHighestFirst` patches Video.js internals. If you use it, add a test in your app that runs it against your
+installed `@videojs/core`, so a Video.js upgrade can't silently undo it:
+
+```ts
+import { QualityRadioGroupCore } from "@videojs/core";
+import { orderQualityHighestFirst } from "video-kit/player";
+
+orderQualityHighestFirst();
+const core = new QualityRadioGroupCore();
+core.setMedia({ videoRenditionList: [{ id: "a", width: 960, height: 540 }, { id: "b", width: 1920, height: 1080 }] } as never);
+expect(core.getState().options.map((option) => option.value)).toEqual(["auto", "b", "a"]);
+```
+
+## Development
+
+```sh
+bun install
+bun run test
+bun run typecheck
+```

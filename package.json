@@ -1,0 +1,53 @@
+{
+  "name": "video-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Building blocks for self-hosted HLS video with Video.js 10 and React: player pieces, a lazy poster, protected playback on Workers and an ffmpeg encoder.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tintagehq/video-kit.git"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    "./player": "./src/player/index.ts",
+    "./poster": "./src/player/PosterPlayer.tsx",
+    "./server": "./src/server/index.ts",
+    "./assets": "./src/assets.ts",
+    "./encode": "./src/encode/index.ts"
+  },
+  "bin": {
+    "video-kit": "./src/encode/cli.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "aws4fetch": "1.0.20"
+  },
+  "peerDependencies": {
+    "@videojs/core": "10.10.0",
+    "@videojs/react": "10.10.0",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "@types/react": "19.3.3",
+    "@videojs/core": "10.10.0",
+    "@videojs/hlsjs-video": "10.10.0",
+    "@videojs/react": "10.10.0",
+    "hls.js": "1.7.5",
+    "react": "19.3.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.0.0"
+  }
+}

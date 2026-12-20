@@ -1,0 +1,18 @@
+/* In the components layer, so a skin's utility classes in `className` win. */
+@layer components {
+  .video-kit-quality-badge {
+    position: absolute;
+    top: 0.125rem;
+    right: 0.0625rem;
+    padding: 0.0625rem 0.1875rem;
+    border-radius: 0.1875rem;
+    background: var(--video-kit-badge-bg, oklch(0.97 0 0));
+    color: var(--video-kit-badge-fg, oklch(0.18 0 0));
+    font-size: 0.5625rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
+  }
+}
