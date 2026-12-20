@@ -1,28 +1,49 @@
 /** The rendition ladder and master playlist writer, kept pure so they can be tested without ffmpeg. */
-export type Rung = { name: string; width: number; height: number; kbps: number };
+export type Rung = {
+  name: string;
+  width: number;
+  height: number;
+  kbps: number;
+  /** Frames per second, and the same rate as ffmpeg's `fps` filter wants it (an exact fraction). */
+  fps: number;
+  fpsFilter: string;
+};
 
-/** Renditions by their short side, so a portrait or ultrawide source keeps its own aspect ratio. */
+/** Renditions by their short side, so a portrait or ultrawide source keeps its own aspect ratio. Bitrates are for 30 fps. */
 export const LADDER = [
   { short: 2160, kbps: 14000 },
   { short: 1440, kbps: 8000 },
   { short: 1080, kbps: 5000 },
   { short: 720, kbps: 2800 },
   { short: 540, kbps: 1400 },
+  { short: 360, kbps: 800 },
 ];
+
+/** 720p and up keep the source's frame rate up to 60; smaller rungs stay at 30 or less to save bandwidth. */
+export const HIGH_FRAME_RATE_FROM = 720;
+/** Extra bitrate for a rung running above 30 fps. */
+const HIGH_FRAME_RATE_KBPS = 1.5;
 
 const even = (value: number) => value - (value % 2);
 
-/** Never upscales. A source smaller than the lowest rung gets one rendition at its own size. */
-export function rungsFor(width: number, height: number): Rung[] {
+/**
+ * Never upscales. A source smaller than the lowest rung gets one rendition at its own size. `rate` is ffprobe's frame
+ * rate of the source, like "60/1" or "30000/1001".
+ */
+export function rungsFor(width: number, height: number, rate?: string): Rung[] {
   const short = Math.min(width, height);
   const long = Math.max(width, height);
-  const fit = LADDER.filter((rung) => rung.short <= short).map((rung) => {
-    const other = even(Math.round((long * rung.short) / short));
+  const rung = (size: number, kbps: number, w: number, h: number): Rung => {
+    const { fps, filter } = frameRateFor(rate, size >= HIGH_FRAME_RATE_FROM ? 60 : 30);
+    return { name: `${size}p`, width: w, height: h, kbps: fps > 30.5 ? Math.round(kbps * HIGH_FRAME_RATE_KBPS) : kbps, fps, fpsFilter: filter };
+  };
+  const fit = LADDER.filter((step) => step.short <= short).map((step) => {
+    const other = even(Math.round((long * step.short) / short));
     const landscape = width >= height;
-    return { name: `${rung.short}p`, width: landscape ? other : rung.short, height: landscape ? rung.short : other, kbps: rung.kbps };
+    return rung(step.short, step.kbps, landscape ? other : step.short, landscape ? step.short : other);
   });
   if (fit.length) return fit;
-  return [{ name: `${even(short)}p`, width: even(width), height: even(height), kbps: 1400 }];
+  return [rung(even(short), 800, even(width), even(height))];
 }
 
 /** RFC 6381 codec strings for H.264 High and AAC-LC. */
@@ -83,9 +104,19 @@ export function captionsPlaylist(seconds: number): string {
   return `#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:${duration}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:${seconds.toFixed(3)},\ncaptions.vtt\n#EXT-X-ENDLIST\n`;
 }
 
-/** The source's frame rate from ffprobe's "30000/1001", capped at `max` so 60 fps screen recordings halve. */
-export function frameRate(rate: string | undefined, max = 30): number {
+/**
+ * The source's frame rate from ffprobe's "30000/1001", kept when it is at most `max` and otherwise divided by a whole
+ * number until it fits, so frames drop evenly: 60 to 30, 50 to 25, 120 to 60. Never raised. An unknown rate gives `max`.
+ */
+export function frameRateFor(rate: string | undefined, max: number): { fps: number; filter: string } {
   const [num = 0, den = 1] = (rate ?? "").split("/").map(Number);
-  const fps = den ? num / den : 0;
-  return fps > 0 ? Math.min(fps, max) : max;
+  const fps = num > 0 && den > 0 ? num / den : 0;
+  if (!fps) return { fps: max, filter: String(max) };
+  const step = Math.max(1, Math.ceil(fps / max - 1e-6));
+  return { fps: fps / step, filter: `${num}/${den * step}` };
+}
+
+/** `frameRateFor` as a number, 30 at most by default. */
+export function frameRate(rate: string | undefined, max = 30): number {
+  return frameRateFor(rate, max).fps;
 }

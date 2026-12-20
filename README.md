@@ -15,7 +15,7 @@ It ships TypeScript and plain CSS source, which your app's bundler (Vite, for ex
 ## Install
 
 ```sh
-bun add github:tintagehq/video-kit#v0.2.1
+bun add github:tintagehq/video-kit#v0.3.0
 ```
 
 `@videojs/core` and `@videojs/react` are peer dependencies, pinned to one exact version (10.10.0), because the player
@@ -135,10 +135,11 @@ video-kit prune [<name>...] --manifest versions.json --bucket <bucket> [--prefix
 
 `encode` writes an HLS folder like this:
 
-- **Renditions:** 2160, 1440, 1080, 720 and 540 by short side, so portrait and ultrawide sources keep their aspect
+- **Renditions:** 2160, 1440, 1080, 720, 540 and 360 by short side, so portrait and ultrawide sources keep their aspect
   ratio. Sources are never upscaled.
 - **Segments:** fMP4, 6 seconds each, with the same keyframes in every rendition, so switching quality never stutters.
-- **Frame rate:** the source's, capped at 30.
+- **Frame rate:** the source's, up to 60 on 720p and above and up to 30 below, dropping frames evenly (60 to 30,
+  50 to 25). Renditions above 30 fps get 1.5 times the bitrate cap. A 30 fps source stays 30 everywhere.
 - **Captions:** added to the master playlist as a subtitle group.
 
 `upload` uses wrangler, on the account your current folder is logged into (or the folder given with `--wrangler-cwd`).
