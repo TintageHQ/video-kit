@@ -1,18 +1,20 @@
 #!/usr/bin/env bun
 /**
  *   video-kit encode <source> <name> --out <dir> [--poster-at seconds] [--captions file.vtt [--captions-language en] [--captions-name English]]
+ *   video-kit thumbnails <name>... --out <dir>          (add hover previews to an encoded video, from its top rendition)
+ *   video-kit captions <name> --out <dir> --captions file.vtt [--captions-language en] [--captions-name English]
  *   video-kit upload <name>... --out <dir> --bucket <bucket> [--manifest versions.json] [--prefix video/] [--remote] [--cache-control value] [--wrangler-cwd dir]
  *   video-kit adopt <name>... --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--wrangler-cwd dir]
  *   video-kit prune <name>... --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--min-age-days 1] [--dry-run] [--wrangler-cwd dir]
  */
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
-import { encode } from "./encode";
+import { addCaptions, addThumbnails, encode } from "./encode";
 import { readManifest } from "./manifest";
 import { adopt, hasUncommittedChanges, prune, upload } from "./upload";
 
-const COMMANDS = ["encode", "upload", "adopt", "prune"];
+const COMMANDS = ["encode", "thumbnails", "captions", "upload", "adopt", "prune"];
 const [command = "", ...rest] = process.argv.slice(2);
 const { values, positionals } = parseArgs({
   args: rest,
@@ -51,6 +53,20 @@ if (command === "encode") {
   const posterAt = values["poster-at"] === undefined ? undefined : Number(values["poster-at"]);
   if (posterAt !== undefined && !(Number.isFinite(posterAt) && posterAt >= 0)) fail("--poster-at takes seconds, like 3 or 1.5.");
   console.log(encode(resolve(source), name, { out, posterAt, captions }));
+} else if (command === "thumbnails") {
+  const out = values.out ? resolve(values.out) : fail("--out <dir> is required.");
+  if (!positionals.length) fail("Usage: video-kit thumbnails <name>... --out <dir>");
+  for (const name of positionals) {
+    addThumbnails(join(out, name));
+    console.log(`${name}: thumbnails added`);
+  }
+} else if (command === "captions") {
+  const out = values.out ? resolve(values.out) : fail("--out <dir> is required.");
+  const [name] = positionals;
+  const file = values.captions ?? fail("--captions file.vtt is required.");
+  if (!name) fail("Usage: video-kit captions <name> --out <dir> --captions file.vtt");
+  addCaptions(join(out, name), { file: resolve(file), language: values["captions-language"], name: values["captions-name"] });
+  console.log(`${name}: captions added`);
 } else {
   const bucket = values.bucket ?? fail("--bucket is required.");
   const manifest = values.manifest ? resolve(values.manifest) : undefined;

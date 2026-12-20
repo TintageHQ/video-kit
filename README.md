@@ -15,7 +15,7 @@ It ships TypeScript and plain CSS source, which your app's bundler (Vite, for ex
 ## Install
 
 ```sh
-bun add github:tintagehq/video-kit#v0.3.1
+bun add github:tintagehq/video-kit#v0.4.0
 ```
 
 `@videojs/core` and `@videojs/react` are peer dependencies, pinned to one exact version (10.10.0), because the player
@@ -128,6 +128,8 @@ folder. Pass the version from your manifest (see below), for example `manifest[n
 
 ```sh
 video-kit encode <source> <name> --out media/hls [--poster-at 3] [--captions file.vtt]
+video-kit thumbnails <name>... --out media/hls
+video-kit captions <name> --out media/hls --captions file.vtt [--captions-language en] [--captions-name English]
 video-kit upload <name>... --out media/hls --bucket <bucket> [--manifest versions.json] [--prefix video/] [--remote] [--cache-control value]
 video-kit adopt <name>... --manifest versions.json --bucket <bucket> [--prefix video/] [--remote]
 video-kit prune [<name>...] --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--min-age-days 1] [--dry-run]
@@ -143,6 +145,13 @@ video-kit prune [<name>...] --manifest versions.json --bucket <bucket> [--prefix
   many devices), dropping frames evenly (60 to 30, 50 to 25). Renditions above 30 fps get 1.5 times the bitrate cap.
   A 30 fps source stays 30 everywhere.
 - **Captions:** added to the master playlist as a subtitle group.
+- **Hover previews:** a frame every 2 seconds, 240 px wide, tiled 10 by 10 into `thumbnails_<n>.jpg` sheets, with a
+  `thumbnails.vtt` whose cues point at each tile (`#xywh=`). Show them with a
+  `<track kind="metadata" label="thumbnails" src={thumbnails} default />` inside the media element, which needs
+  `crossOrigin="anonymous"` when the files are on another origin.
+
+`thumbnails` and `captions` add those to a folder that is already encoded, working from its top rendition, so older
+videos get them without their original. Upload the folder again afterwards; with a manifest it becomes a new version.
 
 `upload` uses wrangler, on the account your current folder is logged into (or the folder given with `--wrangler-cwd`).
 It uploads the master playlist last, so a half-finished upload is never playable.

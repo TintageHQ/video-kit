@@ -92,21 +92,33 @@ export type Captions = { language: string; name: string };
  * for protected videos, the same access check) as the video, and Video.js lists them in its captions menu.
  */
 export function masterPlaylist(variants: Variant[], captions?: Captions): string {
-  if (captions && /["\r\n]/.test(captions.name + captions.language)) {
-    throw new Error("Caption name and language can't contain quotes or line breaks.");
-  }
   const lines = ["#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS"];
-  if (captions) {
-    lines.push(
-      `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="${captions.name}",LANGUAGE="${captions.language}",AUTOSELECT=YES,DEFAULT=NO,URI="captions.m3u8"`,
-    );
-  }
+  if (captions) lines.push(captionsMedia(captions));
   for (const v of variants) {
     lines.push(
       `#EXT-X-STREAM-INF:BANDWIDTH=${v.peak},AVERAGE-BANDWIDTH=${v.average},RESOLUTION=${v.width}x${v.height},CODECS="${v.codecs}",FRAME-RATE=${v.frameRate.toFixed(3)}${captions ? ',SUBTITLES="subs"' : ""}`,
       `${v.name}.m3u8`,
     );
   }
+  return `${lines.join("\n")}\n`;
+}
+
+/** The subtitle group line for `captions.m3u8`. */
+function captionsMedia(captions: Captions): string {
+  if (/["\r\n]/.test(captions.name + captions.language)) throw new Error("Caption name and language can't contain quotes or line breaks.");
+  return `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="${captions.name}",LANGUAGE="${captions.language}",AUTOSELECT=YES,DEFAULT=NO,URI="captions.m3u8"`;
+}
+
+/** Adds captions to an existing master playlist, replacing any it had. */
+export function withCaptions(master: string, captions: Captions): string {
+  const lines = master
+    .trimEnd()
+    .split("\n")
+    .filter((line) => !line.startsWith("#EXT-X-MEDIA:TYPE=SUBTITLES"))
+    .map((line) => (line.startsWith("#EXT-X-STREAM-INF:") ? `${line.replace(/,SUBTITLES="[^"]*"/, "")},SUBTITLES="subs"` : line));
+  const first = lines.findIndex((line) => line.startsWith("#EXT-X-STREAM-INF:"));
+  if (first < 0) throw new Error("Not a master playlist: no #EXT-X-STREAM-INF.");
+  lines.splice(first, 0, captionsMedia(captions));
   return `${lines.join("\n")}\n`;
 }
 

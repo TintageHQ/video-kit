@@ -1,9 +1,13 @@
-/** One video to an HLS folder: fMP4 renditions with aligned keyframes, a master playlist, a poster and optional captions. */
+/**
+ * One video to an HLS folder: fMP4 renditions with aligned keyframes, a master playlist, a poster, hover preview
+ * thumbnails and optional captions.
+ */
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { bandwidth, captionsPlaylist, codecs, masterPlaylist, rungsFor, type Captions, type Rung, type Variant } from "./hls";
+import { bandwidth, captionsPlaylist, codecs, masterPlaylist, rungsFor, withCaptions, type Captions, type Rung, type Variant } from "./hls";
+import { makeThumbnails } from "./thumbnails";
 
 type Stream = { codec_type: string; width?: number; height?: number; level?: number; avg_frame_rate?: string };
 
@@ -79,5 +83,32 @@ export function encode(source: string, name: string, { out, posterAt, captions }
   writeFileSync(join(directory, "master.m3u8"), masterPlaylist(variants, captions));
   const at = posterAt ?? Math.min(1, input.seconds / 2);
   ffmpeg(["-ss", String(at), "-i", source, "-frames:v", "1", "-vf", "scale=1920:-2", "-q:v", "3", join(directory, "poster.jpg")]);
+  makeThumbnails(source, directory, input.seconds, picture.width, picture.height);
   return directory;
+}
+
+/** The top rendition's playlist of an encoded folder, the best picture left when the original is gone. */
+function topRendition(directory: string): string {
+  const master = readFileSync(join(directory, "master.m3u8"), "utf8");
+  const top = /^#EXT-X-STREAM-INF:[^\n]*\n([^#\n]+\.m3u8)$/m.exec(master)?.[1];
+  if (!top) throw new Error(`${directory}/master.m3u8 lists no renditions.`);
+  return join(directory, top.trim());
+}
+
+/** Adds or replaces hover preview thumbnails in an encoded folder, from its top rendition. */
+export function addThumbnails(directory: string): void {
+  const source = topRendition(directory);
+  const input = probe(source);
+  const picture = input.streams.find((s) => s.codec_type === "video");
+  if (!picture?.width || !picture.height) throw new Error(`${source} has no video stream.`);
+  makeThumbnails(source, directory, input.seconds, picture.width, picture.height);
+}
+
+/** Adds or replaces captions in an encoded folder: copies the VTT, writes its playlist and adds it to the master. */
+export function addCaptions(directory: string, captions: { file: string } & Captions): void {
+  const masterFile = join(directory, "master.m3u8");
+  const master = withCaptions(readFileSync(masterFile, "utf8"), captions);
+  copyFileSync(captions.file, join(directory, "captions.vtt"));
+  writeFileSync(join(directory, "captions.m3u8"), captionsPlaylist(probe(topRendition(directory)).seconds));
+  writeFileSync(masterFile, master);
 }
