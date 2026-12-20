@@ -89,15 +89,24 @@ export async function adopt(name: string, options: AdoptOptions): Promise<void> 
 export type PruneOptions = R2Target & { prefix?: string; manifest: string; minAgeDays?: number; dryRun?: boolean };
 
 /**
- * True when the manifest has changes git has not committed, which means an upload has not been deployed yet. Outside a
- * git repository there is nothing to check.
+ * True when the manifest is not committed as it is: changed, new or gitignored. Any of those means an upload may not be
+ * deployed yet. Outside a git repository there is nothing to check.
  */
 export function hasUncommittedChanges(manifest: string): boolean {
+  const git = (args: string[]) =>
+    execFileSync("git", args, { cwd: dirname(manifest), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   try {
-    return execFileSync("git", ["status", "--porcelain", "--", basename(manifest)], { cwd: dirname(manifest), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() !== "";
+    git(["rev-parse", "--git-dir"]);
   } catch {
     return false;
   }
+  try {
+    git(["check-ignore", "-q", "--", basename(manifest)]);
+    return true;
+  } catch {
+    // Not ignored: check-ignore exits 1.
+  }
+  return git(["status", "--porcelain", "--", basename(manifest)]).trim() !== "";
 }
 
 /**

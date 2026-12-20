@@ -73,7 +73,7 @@ if (command === "encode") {
       const minAgeDays = Number(values["min-age-days"]);
       if (!(Number.isFinite(minAgeDays) && minAgeDays >= 0)) fail("--min-age-days takes a number of days, like 1.");
       if (!values["dry-run"] && hasUncommittedChanges(file)) {
-        fail(`${file} has uncommitted changes, so the versions it replaces may still be live. Commit and deploy it first.`);
+        fail(`${file} is not committed (changed, new or gitignored), so the versions it replaces may still be live. Commit and deploy it first.`);
       }
       // No names prunes every video in the manifest.
       const names = positionals.length ? positionals : Object.keys(readManifest(file));

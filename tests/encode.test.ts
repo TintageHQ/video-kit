@@ -29,6 +29,22 @@ describe("rungsFor", () => {
     expect(rungsFor(426, 240).map((rung) => [rung.name, rung.width, rung.height])).toEqual([["240p", 426, 240]]);
   });
 
+  it("keeps a source between rungs at its own size too", () => {
+    expect(rungsFor(854, 480).map((rung) => [rung.name, rung.width, rung.height, rung.kbps])).toEqual([
+      ["480p", 854, 480, 1400],
+      ["360p", 640, 360, 800],
+    ]);
+    expect(rungsFor(1600, 900).map((rung) => [rung.name, rung.kbps])).toEqual([
+      ["900p", 4400], ["720p", 2800], ["540p", 1400], ["360p", 800],
+    ]);
+  });
+
+  it("caps 2160p at 30 fps", () => {
+    expect(rungsFor(3840, 2160, "60/1").map((rung) => [rung.name, rung.fps])).toEqual([
+      ["2160p", 30], ["1440p", 60], ["1080p", 60], ["720p", 60], ["540p", 30], ["360p", 30],
+    ]);
+  });
+
   it("keeps 60 fps on 720p and up, with more bitrate, and halves it below", () => {
     const rungs = rungsFor(1920, 1080, "60/1");
     expect(rungs.map((rung) => [rung.name, rung.fps, rung.kbps])).toEqual([

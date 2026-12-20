@@ -19,22 +19,29 @@ export const LADDER = [
   { short: 360, kbps: 800 },
 ];
 
-/** 720p and up keep the source's frame rate up to 60; smaller rungs stay at 30 or less to save bandwidth. */
-export const HIGH_FRAME_RATE_FROM = 720;
+/**
+ * 720p to 1440p keep the source's frame rate up to 60. Smaller rungs stay at 30 or less to save bandwidth, and 2160p too:
+ * H.264 at 4K60 is more than many laptops and phones can decode smoothly.
+ */
+export const HIGH_FRAME_RATE = { from: 720, to: 1440 };
+/** A source this much bigger than its highest fitting rung also gets a rendition at its own size, so 480p stays 480p. */
+const OWN_SIZE_FROM = 1.25;
 /** Extra bitrate for a rung running above 30 fps. */
 const HIGH_FRAME_RATE_KBPS = 1.5;
 
 const even = (value: number) => value - (value % 2);
 
 /**
- * Never upscales. A source smaller than the lowest rung gets one rendition at its own size. `rate` is ffprobe's frame
- * rate of the source, like "60/1" or "30000/1001".
+ * Never upscales. A source between rungs, at least 25% bigger than the highest one it fits, also gets a rendition at its
+ * own size, and so does one smaller than the lowest rung. `rate` is ffprobe's frame rate of the source, like "60/1" or
+ * "30000/1001".
  */
 export function rungsFor(width: number, height: number, rate?: string): Rung[] {
   const short = Math.min(width, height);
   const long = Math.max(width, height);
   const rung = (size: number, kbps: number, w: number, h: number): Rung => {
-    const { fps, filter } = frameRateFor(rate, size >= HIGH_FRAME_RATE_FROM ? 60 : 30);
+    const high = size >= HIGH_FRAME_RATE.from && size <= HIGH_FRAME_RATE.to;
+    const { fps, filter } = frameRateFor(rate, high ? 60 : 30);
     return { name: `${size}p`, width: w, height: h, kbps: fps > 30.5 ? Math.round(kbps * HIGH_FRAME_RATE_KBPS) : kbps, fps, fpsFilter: filter };
   };
   const fit = LADDER.filter((step) => step.short <= short).map((step) => {
@@ -42,8 +49,13 @@ export function rungsFor(width: number, height: number, rate?: string): Rung[] {
     const landscape = width >= height;
     return rung(step.short, step.kbps, landscape ? other : step.short, landscape ? step.short : other);
   });
-  if (fit.length) return fit;
-  return [rung(even(short), 800, even(width), even(height))];
+  const top = LADDER.find((step) => step.short <= short);
+  if (top && short < top.short * OWN_SIZE_FROM) return fit;
+  // Own size: bitrate scaled by area from the rung below, never more than the rung above's.
+  const below = top ?? { short, kbps: LADDER.at(-1)!.kbps };
+  const above = LADDER.findLast((step) => step.short > short);
+  const kbps = Math.min(Math.round((below.kbps * (short / below.short) ** 2) / 100) * 100, above?.kbps ?? Infinity);
+  return [rung(even(short), kbps, even(width), even(height)), ...fit];
 }
 
 /** RFC 6381 codec strings for H.264 High and AAC-LC. */
@@ -106,12 +118,12 @@ export function captionsPlaylist(seconds: number): string {
 
 /**
  * The source's frame rate from ffprobe's "30000/1001", kept when it is at most `max` and otherwise divided by a whole
- * number until it fits, so frames drop evenly: 60 to 30, 50 to 25, 120 to 60. Never raised. An unknown rate gives `max`.
+ * number until it fits, so frames drop evenly: 60 to 30, 50 to 25, 120 to 60. Never raised. An unknown rate gives 30 (or `max` if lower).
  */
 export function frameRateFor(rate: string | undefined, max: number): { fps: number; filter: string } {
   const [num = 0, den = 1] = (rate ?? "").split("/").map(Number);
   const fps = num > 0 && den > 0 ? num / den : 0;
-  if (!fps) return { fps: max, filter: String(max) };
+  if (!fps) return { fps: Math.min(30, max), filter: String(Math.min(30, max)) };
   const step = Math.max(1, Math.ceil(fps / max - 1e-6));
   return { fps: fps / step, filter: `${num}/${den * step}` };
 }

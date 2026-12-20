@@ -15,7 +15,7 @@ It ships TypeScript and plain CSS source, which your app's bundler (Vite, for ex
 ## Install
 
 ```sh
-bun add github:tintagehq/video-kit#v0.3.0
+bun add github:tintagehq/video-kit#v0.3.1
 ```
 
 `@videojs/core` and `@videojs/react` are peer dependencies, pinned to one exact version (10.10.0), because the player
@@ -136,10 +136,12 @@ video-kit prune [<name>...] --manifest versions.json --bucket <bucket> [--prefix
 `encode` writes an HLS folder like this:
 
 - **Renditions:** 2160, 1440, 1080, 720, 540 and 360 by short side, so portrait and ultrawide sources keep their aspect
-  ratio. Sources are never upscaled.
+  ratio, plus one at the source's own size when it is at least 25% above the highest rung it fits (a 480p source keeps
+  480p). Sources are never upscaled.
 - **Segments:** fMP4, 6 seconds each, with the same keyframes in every rendition, so switching quality never stutters.
-- **Frame rate:** the source's, up to 60 on 720p and above and up to 30 below, dropping frames evenly (60 to 30,
-  50 to 25). Renditions above 30 fps get 1.5 times the bitrate cap. A 30 fps source stays 30 everywhere.
+- **Frame rate:** the source's, up to 60 on 720p to 1440p and up to 30 on the others (H.264 at 4K60 is too much for
+  many devices), dropping frames evenly (60 to 30, 50 to 25). Renditions above 30 fps get 1.5 times the bitrate cap.
+  A 30 fps source stays 30 everywhere.
 - **Captions:** added to the master playlist as a subtitle group.
 
 `upload` uses wrangler, on the account your current folder is logged into (or the folder given with `--wrangler-cwd`).
@@ -162,7 +164,7 @@ The manifest is a JSON file your app commits and builds video URLs from:
 2. Commit the manifest and deploy.
 3. Once the deploy is live and a day has passed since the upload, `prune` deletes the old version. `--dry-run` lists
    the files first. The day counts from the upload, not the deploy, so never prune before deploying; `prune` refuses
-   while the manifest has uncommitted changes.
+   while the manifest is not committed (changed, new or gitignored).
 
 `adopt` moves a video uploaded without a manifest into a version folder. The old folder is recorded as version `""`
 and is deleted by `prune` like any other old version. Uploading a new encode of such a video records it the same way.
