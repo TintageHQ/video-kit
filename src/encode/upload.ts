@@ -39,19 +39,21 @@ export async function upload(name: string, options: UploadOptions): Promise<void
   const directory = join(out, name);
   const where = `${options.bucket} (${options.remote ? "remote" : "local"})`;
   if (!manifest) {
-    const count = await putFolder(bucket, directory, `${prefix}${name}/`, options.cacheControl);
-    console.log(`${name}: ${count} files uploaded to ${prefix}${name}/ in ${where}`);
+    const folder = versionFolder(prefix, name, "");
+    const count = await putFolder(bucket, directory, folder, options.cacheControl);
+    console.log(`${name}: ${count} files uploaded to ${folder} in ${where}`);
     return;
   }
   const version = versionOf(directory);
   const versions = readManifest(manifest);
-  if (versions[name]?.current === version) {
+  const folder = versionFolder(prefix, name, version);
+  // The manifest does not say which bucket a version went to, so a local upload must not pass for a remote one.
+  if (versions[name]?.current === version && (await bucket.getText(`${folder}master.m3u8`)) !== null) {
     console.log(`${name}: ${version} is already current`);
     return;
   }
   // A video uploaded before versions keeps its old folder; record it so prune deletes it like any old version.
   const legacy = versions[name] ? undefined : (await bucket.getText(`${versionFolder(prefix, name, "")}master.m3u8`)) === null ? undefined : "";
-  const folder = versionFolder(prefix, name, version);
   const count = await putFolder(bucket, directory, folder, options.cacheControl ?? IMMUTABLE);
   const thumbnails = existsSync(join(directory, "thumbnails.vtt"));
   writeManifest(manifest, setCurrent(readManifest(manifest), name, version, now(), { previous: legacy, thumbnails }));
@@ -132,14 +134,18 @@ export async function prune(name: string, options: PruneOptions): Promise<void> 
   for (const { version } of due) {
     const folder = versionFolder(prefix, name, version);
     const files = await filesOf((file) => bucket.getText(`${folder}${file}`));
+    if (!files.length) {
+      console.log(`${name}: no ${folder}master.m3u8 in ${options.bucket} (${options.remote ? "remote" : "local"}), so nothing was deleted and ${manifest} keeps "${version}". If it is really gone, remove it from the file.`);
+      continue;
+    }
     if (dryRun) {
       console.log(`${name}: would delete ${files.length} files in ${folder}\n  ${files.join("\n  ")}`);
       continue;
     }
     // Master last, like uploads: if this stops part way, the master is still there to find the rest next time.
-    const master = files.pop();
+    const master = files.pop()!;
     await inBatches(files, bucket.parallel, (file) => bucket.remove(`${folder}${file}`));
-    if (master) await bucket.remove(`${folder}${master}`);
+    await bucket.remove(`${folder}${master}`);
     writeManifest(manifest, withoutOld(readManifest(manifest), name, [version]));
     console.log(`${name}: deleted ${files.length + 1} files in ${folder}`);
   }

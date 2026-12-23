@@ -3,6 +3,7 @@
  * every file they name turned into a short lived presigned link. Without a presigner (local development) those files
  * stream through `<basePath>/_dev/` instead, from the bucket binding, with Range support.
  */
+import { VIDEO_NAME } from "../files";
 import { rewritePlaylist, rewriteThumbnails, VIDEO_FILE } from "./playlist";
 import type { Presigner } from "./presign";
 
@@ -22,7 +23,7 @@ export type VideoHandlerOptions = {
   canWatch: (folder: string, request: Request) => boolean | Promise<boolean>;
 };
 
-const PRIVATE = { "Cache-Control": "private, no-store" };
+const PRIVATE = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const TYPES: Record<string, string> = {
   m3u8: "application/vnd.apple.mpegurl",
   vtt: "text/vtt; charset=utf-8",
@@ -42,12 +43,15 @@ const reply = (status: number, message: string) => new Response(message, { statu
 /** `path` is what follows `basePath/`: `<folder>/<file>` or `_dev/<folder>/<file>`. */
 export async function handleVideoRequest(request: Request, path: string, options: VideoHandlerOptions): Promise<Response> {
   const { bucket, presign, basePath, canWatch } = options;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("Method not allowed", { status: 405, headers: { ...PRIVATE, Allow: "GET, HEAD" } });
+  }
   const parts = path.split("/");
   const dev = parts[0] === "_dev";
   const [folder = "", file = "", ...rest] = dev ? parts.slice(1) : parts;
   const extension = file.split(".").pop() ?? "";
   const type = TYPES[extension];
-  if (rest.length || !/^[a-z0-9-]+$/.test(folder) || !VIDEO_FILE.test(file) || !type) return reply(404, "Not found");
+  if (rest.length || !VIDEO_NAME.test(folder) || !VIDEO_FILE.test(file) || !type) return reply(404, "Not found");
   if (dev ? presign !== null : !GATED.has(extension)) return reply(404, "Not found");
   if (!(await canWatch(folder, request))) return reply(403, "Forbidden");
 

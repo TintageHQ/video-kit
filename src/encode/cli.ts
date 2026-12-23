@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { checkVideoName } from "../files";
 import { addCaptions, addThumbnails, encode } from "./encode";
 import { readManifest } from "./manifest";
 import { adopt, hasUncommittedChanges, prune, upload } from "./upload";
@@ -45,6 +46,9 @@ function fail(message: string): never {
 }
 
 if (!COMMANDS.includes(command)) fail(`Commands: ${COMMANDS.join(", ")}. See the top of src/encode/cli.ts.`);
+
+// Every other command takes only video names, which become folders.
+if (command !== "encode") for (const name of positionals) checkVideoName(name);
 
 if (command === "encode") {
   const out = values.out ? resolve(values.out) : fail("--out <dir> is required.");

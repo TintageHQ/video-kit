@@ -29,6 +29,25 @@ const OWN_SIZE_FROM = 1.25;
 /** Extra bitrate for a rung running above 30 fps. */
 const HIGH_FRAME_RATE_KBPS = 1.5;
 
+/** The parts of an ffprobe video stream that decide how it looks on screen. */
+export type Picture = {
+  width: number;
+  height: number;
+  sample_aspect_ratio?: string;
+  side_data_list?: { rotation?: number }[];
+};
+
+/**
+ * The size a picture is shown at, which is what ffmpeg's filters get. Phones store an upright video lying down with a
+ * rotation, and some files have pixels that are not square.
+ */
+export function displaySize({ width, height, sample_aspect_ratio: pixel = "1:1", side_data_list: sideData = [] }: Picture): { width: number; height: number } {
+  const [x = 0, y = 0] = pixel.split(":").map(Number);
+  const wide = x > 0 && y > 0 ? Math.round((width * x) / y) : width;
+  const rotation = sideData.find((item) => item.rotation !== undefined)?.rotation ?? 0;
+  return Math.abs(rotation) % 180 === 90 ? { width: height, height: wide } : { width: wide, height };
+}
+
 const even = (value: number) => value - (value % 2);
 
 /**

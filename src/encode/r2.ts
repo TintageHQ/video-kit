@@ -30,11 +30,14 @@ const ATTEMPTS = 3;
 export function r2({ bucket, remote, wranglerCwd }: R2Target) {
   const where = remote ? "--remote" : "--local";
   const missing = (error: unknown) => String((error as { stderr?: string }).stderr ?? error).includes(MISSING);
-  /** One wrangler call, tried up to 3 times: a single failed process among hundreds should not stop an upload. */
+  /**
+   * One wrangler call, tried up to 3 times: a single failed process among hundreds should not stop an upload.
+   * `--no-install` uses an installed wrangler and never downloads whatever is newest to run with your login.
+   */
   const wrangler = async (args: string[]) => {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await run("bunx", ["wrangler", "r2", "object", ...args, where], { cwd: wranglerCwd, maxBuffer: 64 * 1024 * 1024 });
+        return await run("bunx", ["--no-install", "wrangler", "r2", "object", ...args, where], { cwd: wranglerCwd, maxBuffer: 64 * 1024 * 1024 });
       } catch (error) {
         if (missing(error) || attempt >= ATTEMPTS) throw error;
         await new Promise((done) => setTimeout(done, 1000 * attempt));

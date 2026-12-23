@@ -29,6 +29,8 @@
   }
 
   .video-kit-play:focus-visible {
+    outline: 3px solid transparent; /* shown in high contrast mode, which drops shadows */
+    outline-offset: -3px;
     box-shadow: inset 0 0 0 3px color-mix(in oklab, var(--ring, #fff) 50%, transparent);
   }
 

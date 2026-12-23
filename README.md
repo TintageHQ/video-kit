@@ -15,7 +15,7 @@ It ships TypeScript and plain CSS source, which your app's bundler (Vite, for ex
 ## Install
 
 ```sh
-bun add github:tintagehq/video-kit#v0.4.1
+bun add github:tintagehq/video-kit#v0.5.0
 ```
 
 `@videojs/core` and `@videojs/react` are peer dependencies, pinned to one exact version (10.10.0), because the player
@@ -43,6 +43,7 @@ These pieces go inside a `VideoPlayer`.
   while the page is open. On a network error, `refresh` runs (for example, renewing the access cookie). The source then
   reloads at the same position.
   - Add `attempt` to the source URL (`?reload=1`), and resume at `time`.
+  - It gives up after 3 tries in a row that get no further (`maxTries`), so a real outage shows the player's error.
 
 ```tsx
 import { HlsJsVideo } from "@videojs/react/media/hlsjs-video";
@@ -92,7 +93,11 @@ to the viewer.
 - **`videoCookieHeader(settings, userId | null, scope)` and `verifyVideoCookie(settings, request, scope)`**: an
   HMAC-signed, HttpOnly cookie that needs no database.
   - It lasts 12 hours by default.
-  - Set it on every page that shows a video. If someone loses access, the cookie stops working within its lifetime.
+  - Set it on every page that shows a video. If someone loses access, the cookie stops working within its lifetime,
+    and links signed just before that work for `linkSeconds` more (6 hours by default). Shorten both to cut access
+    sooner.
+  - Use a random secret of at least 32 bytes. An empty one throws.
+  - Two scopes on one site need two cookie names, or each page replaces the other's cookie.
 - **`handleVideoRequest(request, path, { bucket, presign, basePath, canWatch })`**: serves `.m3u8` and `.vtt` behind
   `canWatch`.
   - Sprite sheets are signed only in `thumbnails.vtt`. Caption VTT text is never rewritten.
@@ -135,11 +140,14 @@ video-kit adopt <name>... --manifest versions.json --bucket <bucket> [--prefix v
 video-kit prune [<name>...] --manifest versions.json --bucket <bucket> [--prefix video/] [--remote] [--min-age-days 1] [--dry-run]
 ```
 
-`encode` writes an HLS folder like this:
+Video names are lower case letters, digits and dashes.
+
+`encode` works in a hidden folder and swaps it in when everything is done, so a failed encode keeps the previous one.
+It writes an HLS folder like this:
 
 - **Renditions:** 2160, 1440, 1080, 720, 540 and 360 by short side, so portrait and ultrawide sources keep their aspect
   ratio, plus one at the source's own size when it is at least 25% above the highest rung it fits (a 480p source keeps
-  480p). Sources are never upscaled.
+  480p). Sources are never upscaled. Rotated phone clips and non-square pixels come out as they look on screen.
 - **Segments:** fMP4, 6 seconds each, with the same keyframes in every rendition, so switching quality never stutters.
 - **Frame rate:** the source's, up to 60 on 720p to 1440p and up to 30 on the others (H.264 at 4K60 is too much for
   many devices), dropping frames evenly (60 to 30, 50 to 25). Renditions above 30 fps get 1.5 times the bitrate cap.
@@ -157,7 +165,7 @@ re-encode never drops captions. With a manifest, `upload` records whether the ve
 `thumbnails` and `captions` add those to a folder that is already encoded, working from its top rendition, so older
 videos get them without their original. Upload the folder again afterwards; with a manifest it becomes a new version.
 
-`upload` uses wrangler, on the account your current folder is logged into (or the folder given with `--wrangler-cwd`).
+`upload` uses the wrangler you have installed (it never downloads one), on the account your current folder is logged into (or the folder given with `--wrangler-cwd`).
 It uploads the master playlist last, so a half-finished upload is never playable.
 
 ### Versions
@@ -165,7 +173,7 @@ It uploads the master playlist last, so a half-finished upload is never playable
 For videos in a public bucket behind a CDN, pass `--manifest`. Each encode then goes into its own folder,
 `<prefix><name>/<version>/`, where the version is a hash of the encoded files. Nothing in a version folder ever changes,
 so it is cached for a year as `immutable`, and a re-encode can never mix an old playlist with new segments in a cache.
-Uploading the same encode again does nothing.
+Uploading the same encode again does nothing, unless the bucket does not have it (after a local upload, for example).
 
 The manifest is a JSON file your app commits and builds video URLs from:
 
@@ -184,7 +192,8 @@ and is deleted by `prune` like any other old version. Uploading a new encode of 
 Hidden files such as `.DS_Store` are never hashed or uploaded.
 
 R2 has no listing through wrangler, so `adopt` and `prune` find a version's files by reading its playlists and
-thumbnails VTT. Only plain file names inside the folder are touched.
+thumbnails VTT. Only plain file names inside the folder are touched. When `prune` finds no master playlist it deletes
+nothing and keeps the entry, because the likely cause is a missing `--remote`.
 
 Without `--manifest`, `upload` writes to `<prefix><name>/` and overwrites, which suits private buckets served through
 `video-kit/server` (its playlists are never cached). Keep `--cache-control` short there.

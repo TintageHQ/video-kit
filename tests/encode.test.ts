@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bandwidth, captionsPlaylist, codecs, frameRate, frameRateFor, masterPlaylist, rungsFor } from "../src/encode/hls";
+import { bandwidth, captionsPlaylist, codecs, displaySize, frameRate, frameRateFor, masterPlaylist, rungsFor } from "../src/encode/hls";
 
 const variant = { name: "720p", width: 1280, height: 720, peak: 3000, average: 2000, codecs: codecs(31, true), frameRate: 30 };
 
@@ -58,6 +58,16 @@ describe("rungsFor", () => {
 
   it("never raises a 30 fps source or its bitrate", () => {
     expect(rungsFor(1920, 1080, "30/1").map((rung) => [rung.fps, rung.kbps])).toEqual([[30, 5000], [30, 2800], [30, 1400], [30, 800]]);
+  });
+});
+
+describe("displaySize", () => {
+  it("turns a phone clip upright and squares its pixels", () => {
+    expect(displaySize({ width: 1920, height: 1080 })).toEqual({ width: 1920, height: 1080 });
+    expect(displaySize({ width: 1920, height: 1080, side_data_list: [{}, { rotation: -90 }] })).toEqual({ width: 1080, height: 1920 });
+    expect(displaySize({ width: 1920, height: 1080, side_data_list: [{ rotation: 180 }] })).toEqual({ width: 1920, height: 1080 });
+    expect(displaySize({ width: 720, height: 576, sample_aspect_ratio: "64:45" })).toEqual({ width: 1024, height: 576 });
+    expect(displaySize({ width: 720, height: 576, sample_aspect_ratio: "0:1" })).toEqual({ width: 720, height: 576 });
   });
 });
 

@@ -101,6 +101,8 @@ describe("manifest", () => {
   it("puts the version in the folder, or nothing for the unversioned one", () => {
     expect(versionFolder("video/", "intro", "aaaa")).toBe("video/intro/aaaa/");
     expect(versionFolder("video/", "intro", "")).toBe("video/intro/");
+    expect(() => versionFolder("video/", "../other", "aaaa")).toThrow(/lower case/);
+    expect(() => versionFolder("video/", "intro", "../../other")).toThrow(/not a version/);
   });
 });
 

@@ -58,6 +58,11 @@ describe("video cookie", () => {
     expect(await verifyVideoCookie(settings, withCookie(header), "course-2")).toBeNull();
   });
 
+  it("never signs or accepts with an empty secret", async () => {
+    await expect(videoCookieHeader({ secret: "" }, "ann", scope)).rejects.toThrow(/secret is empty/);
+    await expect(verifyVideoCookie({ secret: "" }, withCookie("video_access=ann|course-1|9|eHh4"), scope)).rejects.toThrow(/secret is empty/);
+  });
+
   it("refuses a changed cookie or another secret, and clears it for no one", async () => {
     const header = await videoCookieHeader(settings, "ann", scope);
     expect(await verifyVideoCookie(settings, withCookie(header.replace("ann", "bob")), scope)).toBeNull();
@@ -97,6 +102,13 @@ describe("video route", () => {
     expect((await get("_dev/lesson-01/720p_000.m4s", undefined, presign)).status).toBe(404);
     const aws = s3Presigner({ endpoint: "https://s3.eu-west-1.amazonaws.com/", bucket: "b", accessKeyId: "id", secretAccessKey: "s", region: "eu-west-1" });
     expect(await aws("a/b.m4s")).toMatch(/^https:\/\/s3\.eu-west-1\.amazonaws\.com\/b\/a\/b\.m4s\?.*X-Amz-Credential=id%2F\d+%2Feu-west-1%2Fs3/);
+  });
+
+  it("only reads", async () => {
+    const response = await get("lesson-01/720p.m3u8", new Request("http://localhost", { method: "POST" }));
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("GET, HEAD");
+    expect((await get("lesson-01/720p.m3u8", new Request("http://localhost", { method: "HEAD" }))).status).toBe(200);
   });
 
   it("streams byte ranges in development", async () => {

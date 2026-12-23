@@ -4,6 +4,8 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
+import { checkVideoName } from "../files";
+
 export type OldVersion = { version: string; replaced: string };
 export type VideoVersions = {
   current: string;
@@ -56,9 +58,13 @@ export function withoutOld(manifest: Manifest, name: string, versions: string[])
   return { ...manifest, [name]: { ...entry, old: entry.old.filter((item) => !versions.includes(item.version)) } };
 }
 
-/** The key folder of one version: `<prefix><name>/<version>/`, or `<prefix><name>/` for `""`. */
+/**
+ * The key folder of one version: `<prefix><name>/<version>/`, or `<prefix><name>/` for `""`. Refuses a name or version
+ * that is not a plain one, so a mistyped argument or a bad manifest can never write to or delete another folder.
+ */
 export function versionFolder(prefix: string, name: string, version: string): string {
-  return `${prefix}${name}/${version ? `${version}/` : ""}`;
+  if (!/^[a-z0-9]*$/.test(version)) throw new Error(`${name}: "${version}" is not a version.`);
+  return `${prefix}${checkVideoName(name)}/${version ? `${version}/` : ""}`;
 }
 
 export const now = () => new Date().toISOString();
