@@ -48,6 +48,8 @@ export function createPosterPlayer<P extends object>(load: (() => Promise<{ defa
   return function PosterPlayer({ player, id, poster, placeholder, playLabel, width, height, className }: PosterPlayerProps<P>) {
     // Holds the video that was started, so another video starts from its own poster.
     const [started, setStarted] = useState<string | null>(null);
+    // Forget it when the id changes, so coming back to that video shows its poster too.
+    if (started !== null && started !== id) setStarted(null);
     const [missing, setMissing] = useState<string | null>(null);
     const style: CSSProperties = { aspectRatio: width && height ? `${width} / ${height}` : "16 / 9" };
     const frame = className ? `video-kit-frame ${className}` : "video-kit-frame";

@@ -85,12 +85,27 @@ export function codecs(level: number, audio: boolean): string {
 
 export type Segment = { bytes: number; seconds: number };
 
-/** Peak and average bits per second, measured from the encoded segments. */
+/**
+ * Average and peak bits per second, measured from the encoded segments. The peak is over runs of segments lasting 0.5
+ * to 1.5 times the longest one, as the HLS spec (RFC 8216, 4.3.4.2) defines it, so a last segment of a single frame
+ * does not make a video look heavier than it is.
+ */
 export function bandwidth(segments: Segment[]): { peak: number; average: number } {
   if (!segments.length) throw new Error("The playlist lists no segments.");
   const bits = segments.reduce((sum, s) => sum + s.bytes * 8, 0);
   const seconds = segments.reduce((sum, s) => sum + s.seconds, 0);
-  const peak = Math.max(...segments.map((s) => (s.bytes * 8) / s.seconds));
+  const longest = segments.reduce((max, s) => Math.max(max, s.seconds), 0);
+  let peak = 0;
+  for (let first = 0; first < segments.length; first++) {
+    let runBits = 0;
+    let runSeconds = 0;
+    for (let last = first; last < segments.length; last++) {
+      runBits += segments[last]!.bytes * 8;
+      runSeconds += segments[last]!.seconds;
+      if (runSeconds > longest * 1.5) break;
+      if (runSeconds >= longest * 0.5) peak = Math.max(peak, runBits / runSeconds);
+    }
+  }
   return { peak: Math.ceil(peak), average: Math.ceil(bits / seconds) };
 }
 

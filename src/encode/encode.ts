@@ -3,8 +3,8 @@
  * thumbnails and optional captions.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { checkVideoName } from "../files";
 import { bandwidth, captionsPlaylist, codecs, displaySize, masterPlaylist, rungsFor, withCaptions, type Captions, type Picture, type Rung, type Variant } from "./hls";
@@ -72,13 +72,24 @@ export function encodeRendition(source: string, directory: string, rung: Rung, a
   return { name: rung.name, width: rung.width, height: rung.height, ...bandwidth(segments), codecs: codecs(level, audio), frameRate: rung.fps };
 }
 
+/** Whether `file` lies in `directory`, by the folders themselves, so links and letter case in the paths don't matter. */
+function isInside(file: string, directory: string): boolean {
+  if (!existsSync(file) || !existsSync(directory)) return false;
+  const target = statSync(directory);
+  for (let folder = dirname(realpathSync(file)); ; folder = dirname(folder)) {
+    const { dev, ino } = statSync(folder);
+    if (dev === target.dev && ino === target.ino) return true;
+    if (folder === dirname(folder)) return false;
+  }
+}
+
 /**
  * Encodes `source` into `<out>/<name>/` and returns that folder. The work happens in a hidden folder beside it, which
  * takes its place only once everything is done, so a failed encode leaves the previous one as it was.
  */
 export function encode(source: string, name: string, options: EncodeOptions): string {
   const directory = join(options.out, checkVideoName(name));
-  if (resolve(source).startsWith(resolve(directory) + sep)) throw new Error(`${source} is inside ${directory}, which this encode replaces. Move it out first.`);
+  if (isInside(source, directory)) throw new Error(`${source} is inside ${directory}, which this encode replaces. Move it out first.`);
   const unfinished = join(options.out, `.${name}.unfinished`);
   rmSync(unfinished, { recursive: true, force: true });
   mkdirSync(unfinished, { recursive: true });
@@ -96,7 +107,8 @@ function encodeInto(directory: string, source: string, name: string, { posterAt,
   const input = probe(source);
   const picture = pictureOf(input.streams, source);
   const audio = input.streams.some((s) => s.codec_type === "audio");
-  if (posterAt !== undefined && posterAt >= input.seconds) throw new Error(`The poster is set to ${posterAt} s, but ${source} is ${input.seconds} s long.`);
+  const length = pictureSeconds(picture, input.seconds);
+  if (posterAt !== undefined && posterAt >= length) throw new Error(`The poster is set to ${posterAt} s, but the picture in ${source} is ${length} s long.`);
 
   const variants = rungsFor(picture.width, picture.height, picture.avg_frame_rate).map((rung) => {
     console.log(`${name}: ${rung.name} at ${Math.round(rung.fps * 100) / 100} fps`);
@@ -110,7 +122,7 @@ function encodeInto(directory: string, source: string, name: string, { posterAt,
     writeFileSync(join(directory, "captions.m3u8"), captionsPlaylist(seconds));
   }
   writeFileSync(join(directory, "master.m3u8"), masterPlaylist(variants, captions));
-  const at = posterAt ?? Math.min(1, seconds / 2);
+  const at = posterAt ?? Math.min(1, pictureSeconds(picture, seconds) / 2);
   // At most 1920 px wide and never bigger than the source.
   const width = Math.min(1920, picture.width);
   const height = Math.max(2, Math.round((width * picture.height) / picture.width / 2) * 2);

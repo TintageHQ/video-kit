@@ -7,8 +7,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
-import { filesOf } from "./files";
-import { dueForPrune, now, readManifest, setCurrent, versionFolder, withoutOld, writeManifest } from "./manifest";
+import { filesOf, namesOthers } from "./files";
+import { dueForPrune, now, readManifest, restartWait, setCurrent, versionFolder, withoutOld, writeManifest } from "./manifest";
 import { inBatches, r2, type R2, type R2Target } from "./r2";
 import { versionOf, videoFiles } from "./version";
 
@@ -53,10 +53,12 @@ export async function upload(name: string, options: UploadOptions): Promise<void
     return;
   }
   // A video uploaded before versions keeps its old folder; record it so prune deletes it like any old version.
-  const legacy = versions[name] ? undefined : (await bucket.getText(`${versionFolder(prefix, name, "")}master.m3u8`)) === null ? undefined : "";
+  const legacy = (await bucket.getText(`${versionFolder(prefix, name, "")}master.m3u8`)) === null ? undefined : "";
   const count = await putFolder(bucket, directory, folder, options.cacheControl ?? IMMUTABLE);
   const thumbnails = existsSync(join(directory, "thumbnails.vtt"));
-  writeManifest(manifest, setCurrent(readManifest(manifest), name, version, now(), { previous: legacy, thumbnails }));
+  const latest = readManifest(manifest);
+  if (latest[name]?.current !== version) writeManifest(manifest, setCurrent(latest, name, version, now(), { previous: legacy, thumbnails }));
+  else if (options.remote) writeManifest(manifest, restartWait(latest, name, now(), legacy));
   console.log(`${name}: ${count} files uploaded to ${folder} in ${where}; ${manifest} now points at ${version}`);
 }
 
@@ -142,10 +144,13 @@ export async function prune(name: string, options: PruneOptions): Promise<void> 
       console.log(`${name}: would delete ${files.length} files in ${folder}\n  ${files.join("\n  ")}`);
       continue;
     }
-    // Master last, like uploads: if this stops part way, the master is still there to find the rest next time.
+    // Files that name others go after the files they name, and the master last, so if this stops part way the next
+    // prune still finds the rest.
     const master = files.pop()!;
-    await inBatches(files, bucket.parallel, (file) => bucket.remove(`${folder}${file}`));
-    await bucket.remove(`${folder}${master}`);
+    const remove = (file: string) => bucket.remove(`${folder}${file}`);
+    await inBatches(files.filter((file) => !namesOthers(file)), bucket.parallel, remove);
+    await inBatches(files.filter(namesOthers), bucket.parallel, remove);
+    await remove(master);
     writeManifest(manifest, withoutOld(readManifest(manifest), name, [version]));
     console.log(`${name}: deleted ${files.length + 1} files in ${folder}`);
   }

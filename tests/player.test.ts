@@ -2,6 +2,7 @@ import { QualityRadioGroupCore } from "@videojs/core";
 import { describe, expect, it } from "vitest";
 
 import { highestFirst, orderQualityHighestFirst } from "../src/player/quality-order";
+import { qualityStep } from "../src/player/RememberQuality";
 import { activeTier } from "../src/player/quality-tier";
 
 type Rendition = { id: string; width: number; height: number; selected: boolean };
@@ -29,6 +30,20 @@ describe("quality order", () => {
       option.value === "auto" ? "auto" : String(option.label),
     );
     expect(labels).toEqual(["auto", "1440p", "720p", "540p"]);
+  });
+});
+
+describe("qualityStep", () => {
+  it("restores for a new list, and when a new source falls back to Auto", () => {
+    expect(qualityStep(null, "auto", false)).toBe("restore");
+    expect(qualityStep("1", "auto", false)).toBe("restore");
+  });
+
+  it("saves what the viewer picks, Auto too, and otherwise does nothing", () => {
+    expect(qualityStep("auto", "1", true)).toBe("save");
+    expect(qualityStep("auto", "1", false)).toBe("save");
+    expect(qualityStep("1", "auto", true)).toBe("save");
+    expect(qualityStep("1", "1", false)).toBeNull();
   });
 });
 

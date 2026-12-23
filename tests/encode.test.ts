@@ -73,7 +73,10 @@ describe("displaySize", () => {
 
 describe("playlists", () => {
   it("writes every attribute the player needs", () => {
-    expect(bandwidth([{ bytes: 600, seconds: 6 }, { bytes: 600, seconds: 2 }])).toEqual({ peak: 2400, average: 1200 });
+    expect(bandwidth([{ bytes: 600, seconds: 6 }, { bytes: 1200, seconds: 6 }])).toEqual({ peak: 1600, average: 1200 });
+    // A last segment of one frame: 600 bytes in 0.04 s is not a peak of 120,000.
+    expect(bandwidth([{ bytes: 6000, seconds: 6 }, { bytes: 600, seconds: 0.04 }])).toEqual({ peak: 8742, average: 8742 });
+    expect(bandwidth([{ bytes: 600, seconds: 2 }])).toEqual({ peak: 2400, average: 2400 });
     const plain = masterPlaylist([variant]);
     expect(plain).toContain('RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",FRAME-RATE=30.000\n720p.m3u8');
     expect(plain).not.toContain("SUBTITLES");

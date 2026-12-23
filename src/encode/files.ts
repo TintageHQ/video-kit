@@ -20,9 +20,11 @@ const uris = (text: string) => {
   return found.filter((file) => VIDEO_FILE.test(file));
 };
 
+/** Whether other files are found through this one: a playlist or the thumbnails track. */
+export const namesOthers = (file: string) => file.endsWith(".m3u8") || file === "thumbnails.vtt";
+
 /**
- * The video's files in a safe order to copy or delete: everything else first and `master.m3u8` last, so the video is
- * never playable from a half copied or half deleted folder. `poster.jpg` is listed whether or not it exists. Empty
+ * The video's files with `master.m3u8` last, so a half finished copy is never playable. `poster.jpg` is listed whether or not it exists. Empty
  * when there is no master.
  */
 export async function filesOf(getText: GetText): Promise<string[]> {

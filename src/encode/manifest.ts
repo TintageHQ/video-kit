@@ -25,8 +25,8 @@ export function writeManifest(file: string, manifest: Manifest): void {
 }
 
 /**
- * Makes `version` current; the one it replaces becomes old as of `now` (an ISO time). `previous` is the version to
- * record as replaced when the video has no entry yet, and `thumbnails` says whether the new version has them.
+ * Makes `version` current; the one it replaces becomes old as of `now` (an ISO time). `previous` is a version the
+ * manifest may not know about that is replaced too (the unversioned folder), and `thumbnails` says whether the new version has them.
  */
 export function setCurrent(
   manifest: Manifest,
@@ -36,11 +36,23 @@ export function setCurrent(
   { previous, thumbnails = false }: { previous?: string; thumbnails?: boolean } = {},
 ): Manifest {
   const entry = manifest[name];
-  const replaced = entry ? entry.current : previous;
-  if (replaced === version) return manifest;
+  if (entry?.current === version) return manifest;
   const old = (entry?.old ?? []).filter((item) => item.version !== version);
-  if (replaced !== undefined && !old.some((item) => item.version === replaced)) old.push({ version: replaced, replaced: now });
+  for (const replaced of [previous, entry?.current]) {
+    if (replaced !== undefined && replaced !== version && !old.some((item) => item.version === replaced)) old.push({ version: replaced, replaced: now });
+  }
   return { ...manifest, [name]: { current: version, old, ...(thumbnails ? { thumbnails: true } : {}) } };
+}
+
+/**
+ * For a current version that only now reached the live bucket (it was uploaded to a local one first): the versions it
+ * replaces were live until now, so their wait before pruning starts again. `previous` is as in `setCurrent`.
+ */
+export function restartWait(manifest: Manifest, name: string, now: string, previous?: string): Manifest {
+  const entry = manifest[name];
+  if (!entry) return manifest;
+  const versions = new Set([...(previous === undefined || previous === entry.current ? [] : [previous]), ...entry.old.map((item) => item.version)]);
+  return { ...manifest, [name]: { ...entry, old: [...versions].map((version) => ({ version, replaced: now })) } };
 }
 
 /**

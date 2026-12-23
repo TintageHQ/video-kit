@@ -7,7 +7,7 @@ import { readManifest, writeManifest } from "../src/encode/manifest";
 import { prune, upload } from "../src/encode/upload";
 
 /** Buckets in memory, by "remote" or "local", in place of wrangler. */
-const stores = vi.hoisted(() => ({ remote: new Map<string, string>(), local: new Map<string, string>() }));
+const stores = vi.hoisted(() => ({ remote: new Map<string, string>(), local: new Map<string, string>(), removals: Infinity }));
 vi.mock("../src/encode/r2", async (original) => {
   const { readFileSync } = await import("node:fs");
   return {
@@ -18,7 +18,10 @@ vi.mock("../src/encode/r2", async (original) => {
         parallel: 2,
         put: async (key: string, file: string) => void store.set(key, readFileSync(file, "utf8")),
         getText: async (key: string) => store.get(key) ?? null,
-        remove: async (key: string) => void store.delete(key),
+        remove: async (key: string) => {
+          if (stores.removals-- <= 0) throw new Error("connection lost");
+          store.delete(key);
+        },
       };
     },
   };
@@ -39,6 +42,7 @@ beforeEach(() => {
   manifest = join(out, "versions.json");
   stores.remote.clear();
   stores.local.clear();
+  stores.removals = Infinity;
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -55,6 +59,24 @@ describe("upload", () => {
     expect([...stores.remote.keys()].sort()).toEqual([...stores.local.keys()].sort());
     expect(stores.remote.size).toBe(3);
     expect(readManifest(manifest)).toEqual(before);
+  });
+
+  it("starts the wait of the version that was live until now, and records the unversioned folder", async () => {
+    encodeFake("legacy");
+    await upload("intro", { ...target(true), out, manifest: undefined });
+    encodeFake("one");
+    await upload("intro", { ...target(true), out });
+    const first = readManifest(manifest).intro!.current;
+    encodeFake("two");
+    await upload("intro", { ...target(false), out });
+    const local = readManifest(manifest);
+    const longAgo = local.intro!.old.filter((item) => item.version).map((item) => ({ ...item, replaced: "2020-01-01T00:00:00.000Z" }));
+    writeManifest(manifest, { intro: { ...local.intro!, old: longAgo } });
+
+    await upload("intro", { ...target(true), out });
+    const { old } = readManifest(manifest).intro!;
+    expect(old.map((item) => item.version).sort()).toEqual(["", first].sort());
+    expect(old.every((item) => Date.now() - Date.parse(item.replaced) < 60_000)).toBe(true);
   });
 });
 
@@ -75,6 +97,20 @@ describe("prune", () => {
     expect(readManifest(manifest).intro).toEqual({ current, old: [] });
     expect([...stores.remote.keys()].every((key) => key.startsWith(`video/intro/${current}/`))).toBe(true);
     expect(stores.remote.size).toBe(3);
+  });
+
+  it("finishes what an interrupted prune left", async () => {
+    encodeFake("one");
+    await upload("intro", { ...target(true), out });
+    encodeFake("two");
+    await upload("intro", { ...target(true), out });
+    const { current } = readManifest(manifest).intro!;
+    for (const removals of [1, 1, Infinity]) {
+      stores.removals = removals;
+      await prune("intro", { ...target(true), minAgeDays: 0 }).catch(() => {});
+    }
+    expect(readManifest(manifest).intro?.old).toEqual([]);
+    expect([...stores.remote.keys()].filter((key) => !key.startsWith(`video/intro/${current}/`))).toEqual([]);
   });
 
   it("refuses a manifest that points outside the video's folder", async () => {
