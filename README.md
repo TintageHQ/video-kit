@@ -3,7 +3,7 @@
 Building blocks for self-hosted HLS video with [Video.js 10](https://videojs.org) and React:
 
 - player pieces to drop into your own Video.js skin
-- a lazy poster that loads the player only on play
+- a lazy poster that gets the player ready while it is in view, so play starts at once
 - a small server for protected playback on Cloudflare Workers (or any fetch runtime)
 - an ffmpeg encoder and uploader
 
@@ -65,10 +65,18 @@ export default function Player({ src, poster, title }: { src: string; poster: st
 }
 ```
 
+### Starting fast
+
+Spread `quickStart()` into hls.js's settings: `engine: { hlsJs: { ...quickStart(), capLevelToPlayerSize: false } }`. By
+itself hls.js fetches a piece of the lowest rendition only to time it, then waits for a piece of the best one. With this
+the first piece is played: 720p on a usual connection, the best on one Chrome says is fast. The next pieces adapt.
+
 ## `video-kit/poster`
 
-`createPosterPlayer(load)` returns a component that shows a poster and a play button. Pressing play lazy-loads your
-player. If the player chunk fails to load, an error boundary brings the poster back. Pass `player={null}` for a locked
+`createPosterPlayer(load)` returns a component that shows a poster and a play button. Your
+player loads once the poster is in view and the page has a moment, or as soon as a pointer reaches it (not for people
+who save data, until they press play). Pass `playlist` (the master playlist) for a video anybody may fetch, and its
+playlists are in the cache by then too. If the player chunk fails to load, an error boundary brings the poster back. Pass `player={null}` for a locked
 video, which shows the poster with nothing to press.
 
 This is its own entry point, so pages load no Video.js code before someone presses play. Pass `null` on the server to
@@ -83,6 +91,11 @@ const PosterPlayer = createPosterPlayer(import.meta.env.SSR ? null : () => impor
 ```
 
 Its CSS sits in the `components` layer, so utility classes you pass in `className` win.
+
+## `video-kit/warm`
+
+What the poster uses, for pages without React: `whenLikely(element, prepare)` calls `prepare` once when somebody may be
+about to press play, and `warmPlaylist(src)` puts a video's playlists in the browser's cache. No Video.js in it.
 
 ## `video-kit/server`
 
@@ -154,8 +167,8 @@ It writes an HLS folder like this:
   A 30 fps source stays 30 everywhere.
 - **Captions:** added to the master playlist as a subtitle group.
 - **Hover previews:** a frame every 2 seconds, 240 px wide, tiled 10 by 10 into `thumbnails_<n>.jpg` sheets, with a
-  `thumbnails.vtt` whose cues point at each tile (`#xywh=`). Show them with a
-  `<track kind="metadata" label="thumbnails" src={thumbnails} default />` inside the media element, which needs
+  `thumbnails.vtt` whose cues point at each tile (`#xywh=`). Show them with
+  `<PreviewTrack src={thumbnails} />` inside the media element, which asks for them once the video can play and needs
   `crossOrigin="anonymous"` when the files are on another origin.
 
 Keep caption files in your repo and pass `--captions-dir`: `encode` then uses `<dir>/<name>.vtt` when it exists, so a

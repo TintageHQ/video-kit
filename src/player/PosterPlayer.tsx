@@ -1,7 +1,9 @@
 /// <reference path="../css.d.ts" />
 import "./poster-player.css";
 
-import { Component, lazy, Suspense, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
+
+import { warmPlaylist, whenLikely } from "../warm";
 
 /** Catches a player chunk that fails to load, so the page stays up and the poster comes back. */
 class PlayerBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
@@ -22,8 +24,13 @@ export type PosterPlayerProps<P> = {
   player: P | null;
   /** Names the video. When it changes, the new video starts from its own poster. Also set as `data-video`. */
   id: string;
-  /** Still shown until play; nothing else is fetched before that. */
+  /** Still shown until play. */
   poster?: string;
+  /**
+   * The master playlist, for a video anybody may fetch: its playlists are then in the cache before play. Leave it out for a
+   * protected video.
+   */
+  playlist?: string;
   /** Shown instead of the poster when there is none or it fails to load. */
   placeholder?: ReactNode;
   /** Accessible name of the play button. */
@@ -36,8 +43,8 @@ export type PosterPlayerProps<P> = {
 };
 
 /**
- * Makes a poster that swaps in the app's own player on play. Video.js and hls.js load only then, and stay out of the
- * server bundle when `load` is null there:
+ * Makes a poster that swaps in the app's own player on play. Video.js and hls.js load when the poster has come into view
+ * and the page has a moment, or at a pointer, so that play starts at once, and stay out of the server bundle when `load` is null there:
  *
  *   const OwnVideo = createPosterPlayer(import.meta.env.SSR ? null : () => import("./OwnVideoPlayer"));
  */
@@ -45,12 +52,22 @@ export function createPosterPlayer<P extends object>(load: (() => Promise<{ defa
   const loader = load ?? (() => new Promise<never>(() => {}));
   let Player = lazy(loader);
 
-  return function PosterPlayer({ player, id, poster, placeholder, playLabel, width, height, className }: PosterPlayerProps<P>) {
+  return function PosterPlayer({ player, id, poster, playlist, placeholder, playLabel, width, height, className }: PosterPlayerProps<P>) {
     // Holds the video that was started, so another video starts from its own poster.
     const [started, setStarted] = useState<string | null>(null);
     // Forget it when the id changes, so coming back to that video shows its poster too.
     if (started !== null && started !== id) setStarted(null);
     const [missing, setMissing] = useState<string | null>(null);
+    const idle = useRef<HTMLDivElement>(null);
+    const waits = player !== null && started !== id;
+    useEffect(() => {
+      if (!waits || !idle.current) return;
+      return whenLikely(idle.current, () => {
+        // A failed one is tried again on play.
+        loader().catch(() => {});
+        if (playlist) void warmPlaylist(playlist);
+      });
+    }, [waits, playlist]);
     const style: CSSProperties = { aspectRatio: width && height ? `${width} / ${height}` : "16 / 9" };
     const frame = className ? `video-kit-frame ${className}` : "video-kit-frame";
 
@@ -100,7 +117,7 @@ export function createPosterPlayer<P extends object>(load: (() => Promise<{ defa
     }
 
     return (
-      <div data-video={id} className={frame} style={style}>
+      <div ref={idle} data-video={id} className={frame} style={style}>
         {still}
         <button type="button" aria-label={playLabel} onClick={() => setStarted(id)} className="video-kit-play">
           <span className="video-kit-play-icon">
