@@ -8,15 +8,11 @@ const MASTER = ["#EXTM3U", '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",URI="cap
 afterEach(() => vi.unstubAllGlobals());
 
 describe("quick start", () => {
-  it("starts with the best picture only on a connection known to be fast", () => {
-    expect(firstBandwidth(10)).toBe(5_000_000);
-    expect(firstBandwidth(9.5)).toBe(2_000_000);
-    expect(firstBandwidth(0.7)).toBe(700_000);
-  });
-
-  it("has a usual connection for browsers that do not tell", () => {
+  it("starts light on any connection, and lighter on a slow one", () => {
+    expect(firstBandwidth("4g")).toBe(2_000_000);
     expect(firstBandwidth(undefined)).toBe(2_000_000);
-    expect(firstBandwidth(0)).toBe(2_000_000);
+    expect(firstBandwidth("3g")).toBeLessThan(firstBandwidth("4g"));
+    expect(firstBandwidth("slow-2g")).toBeLessThan(firstBandwidth("2g"));
   });
 
   it("never fetches a piece only to time it", () => {

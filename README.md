@@ -69,7 +69,7 @@ export default function Player({ src, poster, title }: { src: string; poster: st
 
 Spread `quickStart()` into hls.js's settings: `engine: { hlsJs: { ...quickStart(), capLevelToPlayerSize: false } }`. By
 itself hls.js fetches a piece of the lowest rendition only to time it, then waits for a piece of the best one. With this
-the first piece is played: 720p on a usual connection, the best on one Chrome says is fast. The next pieces adapt.
+the first piece is played: 720p on a usual connection, less on one Chrome says is slow. The next pieces adapt.
 
 ## `video-kit/poster`
 
