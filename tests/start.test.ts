@@ -9,14 +9,16 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("quick start", () => {
   it("starts light on any connection, and lighter on a slow one", () => {
-    expect(firstBandwidth("4g")).toBe(2_000_000);
-    expect(firstBandwidth(undefined)).toBe(2_000_000);
-    expect(firstBandwidth("3g")).toBeLessThan(firstBandwidth("4g"));
-    expect(firstBandwidth("slow-2g")).toBeLessThan(firstBandwidth("2g"));
+    expect(firstBandwidth("4g", false)).toBe(2_000_000);
+    expect(firstBandwidth(undefined, false)).toBe(2_000_000);
+    expect(firstBandwidth(undefined, true)).toBe(1_200_000);
+    expect(firstBandwidth("3g", false)).toBeLessThan(firstBandwidth("4g", true));
+    expect(firstBandwidth("slow-2g", true)).toBeLessThan(firstBandwidth("2g", true));
   });
 
   it("never fetches a piece only to time it", () => {
     vi.stubGlobal("navigator", {});
+    vi.stubGlobal("screen", { width: 1440, height: 900 });
     expect(quickStart()).toEqual({ startLevel: -1, testBandwidth: false, abrEwmaDefaultEstimate: 2_000_000 });
   });
 });
