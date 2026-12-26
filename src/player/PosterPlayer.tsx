@@ -47,8 +47,10 @@ export type PosterPlayerProps<P> = {
  * and the page has a moment, or at a pointer, so that play starts at once, and stay out of the server bundle when `load` is null there:
  *
  *   const OwnVideo = createPosterPlayer(import.meta.env.SSR ? null : () => import("./OwnVideoPlayer"));
+ *
+ * `prepare` is what gets it ready ahead of play, for an app whose `load` does more than fetch, such as reloading an old page.
  */
-export function createPosterPlayer<P extends object>(load: (() => Promise<{ default: ComponentType<P> }>) | null) {
+export function createPosterPlayer<P extends object>(load: (() => Promise<{ default: ComponentType<P> }>) | null, prepare: (() => Promise<unknown>) | null = load) {
   const loader = load ?? (() => new Promise<never>(() => {}));
   let Player = lazy(loader);
 
@@ -64,7 +66,7 @@ export function createPosterPlayer<P extends object>(load: (() => Promise<{ defa
       if (!waits || !idle.current) return;
       return whenLikely(idle.current, () => {
         // A failed one is tried again on play.
-        loader().catch(() => {});
+        prepare?.().catch(() => {});
         if (playlist) void warmPlaylist(playlist);
       });
     }, [waits, playlist]);
